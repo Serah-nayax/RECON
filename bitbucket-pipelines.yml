@@ -1,0 +1,57 @@
+# RECON: build the image, push it to the dedicated ECR repository, roll it out on the dev cluster.
+#
+# Triggers:
+#   - push to the branch "main"  -> runs automatically
+#   - Run pipeline > "deploy-dev" -> manual, from the Bitbucket UI
+#
+# Repository variables to set in Bitbucket (Repository settings > Repository variables):
+#   AWS_ACCESS_KEY_ID        (secured)  deploy user, may push to the ECR repository and read the cluster
+#   AWS_SECRET_ACCESS_KEY    (secured)
+#   AWS_DEFAULT_REGION       e.g. eu-west-1
+#   ECR_REPOSITORY           name of the dedicated ECR repository, e.g. recon
+#   KUBE_CONFIG_B64          (secured)  base64 of a kubeconfig for the dev cluster
+#   K8S_NAMESPACE            namespace of the RECON deployment
+#   K8S_DEPLOYMENT           name of the RECON deployment, e.g. recon
+#   K8S_CONTAINER            name of the container inside that deployment, e.g. recon
+# Optional:
+#   KUBECTL_VERSION          default v1.31.0 (keep within one minor version of the cluster)
+
+image: atlassian/default-image:4
+
+definitions:
+  services:
+    docker:
+      memory: 3072
+  steps:
+    - step: &build-push-deploy
+        name: Build, push and deploy RECON to dev
+        size: 2x
+        services:
+          - docker
+        script:
+          - export IMAGE_TAG="${BITBUCKET_COMMIT:0:12}"
+          # Tools: AWS CLI v2 and kubectl (not in the default image)
+          - apt-get update -qq && apt-get install -y -qq unzip curl > /dev/null
+          - curl -sSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
+          - unzip -q /tmp/awscliv2.zip -d /tmp && /tmp/aws/install --update
+          - curl -sSLo /usr/local/bin/kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION:-v1.31.0}/bin/linux/amd64/kubectl"
+          - chmod +x /usr/local/bin/kubectl
+          # ECR login and image build (the Dockerfile is at the repository root)
+          - export ECR_REGISTRY="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.${AWS_DEFAULT_REGION}.amazonaws.com"
+          - aws ecr get-login-password --region "$AWS_DEFAULT_REGION" | docker login --username AWS --password-stdin "$ECR_REGISTRY"
+          - docker build -t "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" .
+          - docker push "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
+          # Roll out the new image on the dev cluster
+          - mkdir -p "$HOME/.kube" && echo "$KUBE_CONFIG_B64" | base64 -d > "$HOME/.kube/config"
+          - kubectl -n "$K8S_NAMESPACE" set image "deployment/$K8S_DEPLOYMENT" "$K8S_CONTAINER=$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
+          - kubectl -n "$K8S_NAMESPACE" rollout status "deployment/$K8S_DEPLOYMENT" --timeout=10m
+        after-script:
+          - rm -f "$HOME/.kube/config"
+
+pipelines:
+  branches:
+    main:
+      - step: *build-push-deploy
+  custom:
+    deploy-dev:
+      - step: *build-push-deploy

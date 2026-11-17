@@ -1,8 +1,9 @@
 import { getCrawlerApiKey } from "./crawlerAuth";
+import { apiPath } from "./apiPath";
 import type { TigapoMatch } from "./mapsApi";
 
 async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
+  const res = await fetch(apiPath(path), {
     ...options,
     headers: {
       "Content-Type": "application/json",
