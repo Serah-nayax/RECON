@@ -6,9 +6,13 @@
  * joined on the location ID. Until RECON has read access to the Tigapo DB.
  *
  * A place is flagged when it shares a name word with a location (or its operator) within
- * 150 m, or sits within 15 m of one, or shares 2 name words within 1.5 km ("maybe": Tigapo has
- * Mountain Mike's Santa Rosa at 2280 Santa Rosa Ave, Google Maps at 1150, 1 km apart).
+ * 150 m, or shares 2 name words within 1.5 km ("maybe": Tigapo has Mountain Mike's Santa Rosa
+ * at 2280 Santa Rosa Ave, Google Maps at 1150, 1 km apart).
  * Leads without GPS (an uploaded list) are matched in the same city on name and street address.
+ * A name word in common is always needed: the address alone flagged every shop of a mall
+ * (they share its address and nearly its GPS point) as a Tigapo customer (Nov 18, 2026).
+ * Words of the place's own address (city, street, mall) do not count either: in the Kiryat Ono
+ * mall, "קרביץ קרית אונו" matched the Tigapo location "די.טי משחקים קריית אונו" on "אונו".
  * Distance alone at 40-80 m gave false hits in Santa Rosa (a 7-Eleven, an Applebee's next to Tigapo venues). It is only a flag: nothing is hidden.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -27,11 +31,11 @@ export interface TigapoMatch {
   /** null: matched on name and city (the lead had no GPS). */
   distanceM: number | null;
   /**
-   * "name": close and same name; "address": at the same spot, names differ;
+   * "name": close (or same street address) and same name;
    * "maybe": same name but up to 1.5 km away (the location moved, or its address is off),
    * or same name in the same city for a lead without GPS.
    */
-  how: "name" | "address" | "maybe";
+  how: "name" | "maybe";
 }
 
 interface TigapoPoint {
@@ -41,6 +45,13 @@ interface TigapoPoint {
   lat: number;
   lng: number;
   words: Set<string>;
+  /**
+   * For an operator with several locations, the words of its brand (in the names of at least 2 of
+   * its locations, or in the operator's name): one of them must be shared. The other words name
+   * the branch, often the city ("די.טי משחקים קריית אונו"), and matched any shop of that city.
+   * null: a single location, any word counts.
+   */
+  brandWords: Set<string> | null;
   /** The city name, in words, to match leads that have no GPS. */
   cityWords: string[];
   /** The street address ("3125 Cleveland Ave"), for leads that have no GPS. */
@@ -48,9 +59,8 @@ interface TigapoPoint {
 }
 
 const NAME_RADIUS_M = 150;
-const ADDRESS_RADIUS_M = 15;
 const MAYBE_RADIUS_M = 1500;
-const HOW_RANK = { name: 0, address: 1, maybe: 2 } as const;
+const HOW_RANK = { name: 0, maybe: 1 } as const;
 
 /** Words too common in venue names to tell two places apart. */
 const GENERIC_WORDS = new Set([
@@ -58,6 +68,8 @@ const GENERIC_WORDS = new Set([
   "fun", "center", "centre", "family", "entertainment", "pizza", "pizzeria", "bar", "grill", "restaurant",
   "bowl", "bowling", "lanes", "club", "cafe", "kids", "park", "zone", "city", "street", "mall", "shopping",
   "vending", "amusement", "amusements", "store", "shop", "west", "east", "north", "south",
+  // Hebrew: bowling, mall, center
+  "באולינג", "קניון", "מרכז",
 ]);
 
 function nameWords(text: string): string[] {
@@ -121,9 +133,18 @@ function csvPoints(text: string): Map<string, { lat: number; lng: number; city: 
 }
 
 let cache: { stamp: string; points: TigapoPoint[] } | null = null;
+/**
+ * The folder is checked at most this often: findTigapoLocations runs over every lead on each
+ * poll of a running search, and synchronous disk calls per lead blocked the server (500 leads
+ * = ~600 ms of file checks each time).
+ */
+const RECHECK_MS = 10_000;
+let checkedAt = 0;
 
 /** The locations, re-read when a file in data/tigapo/ changes (no restart needed). */
 function loadPoints(): TigapoPoint[] {
+  if (Date.now() - checkedAt < RECHECK_MS) return cache?.points ?? [];
+  checkedAt = Date.now();
   const dir = dataDir();
   if (!dir) return [];
   const files = readdirSync(dir);
@@ -157,10 +178,12 @@ function loadPoints(): TigapoPoint[] {
         lat: at.lat,
         lng: at.lng,
         words,
+        brandWords: null,
         cityWords: [...cityWords],
         street: streetOf(at.line1),
       });
     }
+    setBrandWords(points);
     logger.info({ locations: points.length, active: points.filter((p) => p.active).length }, "Tigapo locations loaded");
     cache = { stamp, points };
     return points;
@@ -171,33 +194,91 @@ function loadPoints(): TigapoPoint[] {
   }
 }
 
-/** The Tigapo location this place is (or is at), or null. */
-export function findTigapoLocation(place: {
+function setBrandWords(points: TigapoPoint[]): void {
+  const byOperator = new Map<string, TigapoPoint[]>();
+  for (const p of points) {
+    if (!p.operator) continue;
+    const list = byOperator.get(p.operator) ?? [];
+    list.push(p);
+    byOperator.set(p.operator, list);
+  }
+  for (const [operator, list] of byOperator) {
+    if (list.length < 2) continue;
+    const count = new Map<string, number>();
+    for (const p of list) for (const w of new Set(nameWords(p.name))) count.set(w, (count.get(w) ?? 0) + 1);
+    const brand = new Set([...count].filter(([, n]) => n >= 2).map(([w]) => w));
+    for (const w of nameWords(operator)) brand.add(w);
+    for (const p of list) p.brandWords = new Set([...brand].filter((w) => p.words.has(w)));
+  }
+}
+
+/** Words of the place's name shared with the location; 0 when no brand word is among them. */
+function sharedWords(placeWords: string[], p: TigapoPoint): number {
+  const shared = placeWords.filter((w) => p.words.has(w));
+  if (p.brandWords && !shared.some((w) => p.brandWords!.has(w))) return 0;
+  return shared.length;
+}
+
+interface TigapoPlace {
   name?: string;
   lat?: number;
   lng?: number;
-  /** City or full address: used only when there is no GPS. */
+  /** City or full address. */
   city?: string;
-}): TigapoMatch | null {
+  /** Full address (Maps places). */
+  address?: string;
+}
+
+/** A match and how good it is, to pick the best place when several claim one location. */
+interface Candidate {
+  match: TigapoMatch;
+  point: TigapoPoint;
+  shared: number;
+}
+
+/**
+ * The Tigapo location of each place (or null), in the same order.
+ * One location is one venue: when several places of the list match the same location (the shops
+ * of a mall all carry the mall's name or address), only the best keeps it: the most name words in
+ * common, then the closest. Matches are only ever made within one list (a search or a batch).
+ */
+export function findTigapoLocations(places: TigapoPlace[]): (TigapoMatch | null)[] {
   const points = loadPoints();
-  if (points.length === 0) return null;
-  const placeWords = nameWords(place.name ?? "");
-  if (place.lat == null || place.lng == null) return findByNameAndCity(points, placeWords, place.city ?? "");
-  let best: TigapoMatch | null = null;
+  if (points.length === 0) return places.map(() => null);
+  const candidates = places.map((place) => bestCandidate(points, place));
+  const winner = new Map<TigapoPoint, number>();
+  candidates.forEach((c, i) => {
+    if (!c) return;
+    const j = winner.get(c.point);
+    if (j === undefined || isBetter(c, candidates[j]!)) winner.set(c.point, i);
+  });
+  return candidates.map((c, i) => (c && winner.get(c.point) === i ? c.match : null));
+}
+
+function isBetter(a: Candidate, b: Candidate): boolean {
+  if (HOW_RANK[a.match.how] !== HOW_RANK[b.match.how]) return HOW_RANK[a.match.how] < HOW_RANK[b.match.how];
+  if (a.shared !== b.shared) return a.shared > b.shared;
+  return (a.match.distanceM ?? Infinity) < (b.match.distanceM ?? Infinity);
+}
+
+function bestCandidate(points: TigapoPoint[], place: TigapoPlace): Candidate | null {
+  if (place.lat == null || place.lng == null) return findByNameAndCity(points, nameWords(place.name ?? ""), place.city ?? "");
+  const addressWords = new Set(nameWords(place.address ?? place.city ?? ""));
+  const placeWords = nameWords(place.name ?? "").filter((w) => !addressWords.has(w));
+  let best: Candidate | null = null;
   // 0.015° of latitude is over 1.5 km: skip the distance maths for far points.
   for (const p of points) {
     if (Math.abs(p.lat - place.lat) > 0.015) continue;
     const d = distanceM(place.lat, place.lng, p.lat, p.lng);
     if (d > MAYBE_RADIUS_M) continue;
-    const shared = placeWords.filter((w) => p.words.has(w)).length;
+    const shared = sharedWords(placeWords, p);
     const how =
       shared >= 1 && d <= NAME_RADIUS_M ? "name"
-      : d <= ADDRESS_RADIUS_M ? "address"
       : shared >= 2 ? "maybe"
       : null;
     if (!how) continue;
-    const better = !best || HOW_RANK[how] < HOW_RANK[best.how] || (how === best.how && d < (best.distanceM ?? Infinity));
-    if (better) best = { name: p.name, operator: p.operator, active: p.active, distanceM: Math.round(d), how };
+    const c: Candidate = { match: { name: p.name, operator: p.operator, active: p.active, distanceM: Math.round(d), how }, point: p, shared };
+    if (!best || isBetter(c, best)) best = c;
   }
   return best;
 }
@@ -218,25 +299,24 @@ function streetOf(line1: string): { number: string; words: string[] } | null {
 /**
  * A lead without GPS (an uploaded list), in the same city as a location:
  * - same street address and same name: "name";
- * - same street address only (house number + a street word): "address";
  * - same name only (2 words, or the only word of a one-word name): "maybe".
+ * The same street address without a name in common is not a match (every shop of a mall).
  * Santa Rosa has 3 Mountain Mike's: the street address tells which one it is.
  */
-function findByNameAndCity(points: TigapoPoint[], placeWords: string[], address: string): TigapoMatch | null {
+function findByNameAndCity(points: TigapoPoint[], placeWords: string[], address: string): Candidate | null {
   if (!address) return null;
   const addressWords = new Set(nameWords(address));
   const numbers = new Set(address.match(/\d+/g) ?? []);
-  let best: { match: TigapoMatch; streetWords: number } | null = null;
+  let best: (Candidate & { streetWords: number }) | null = null;
   for (const p of points) {
     if (p.cityWords.length === 0 || !p.cityWords.every((w) => addressWords.has(w))) continue;
     const own = placeWords.filter((w) => !p.cityWords.includes(w));
-    const shared = own.filter((w) => p.words.has(w)).length;
+    const shared = sharedWords(own, p);
     // The street's own name: not the city ("Santa Rosa Ave" in Santa Rosa), not "Ave".
     const streetName = p.street?.words.filter((w) => !p.cityWords.includes(w) && !STREET_TYPES.has(w)) ?? [];
     const sameStreet = !!p.street && numbers.has(p.street.number) && streetName.some((w) => addressWords.has(w));
     const how =
       sameStreet && shared >= 1 ? "name"
-      : sameStreet ? "address"
       : shared >= 1 && shared >= Math.min(2, own.length) ? "maybe"
       : null;
     if (!how) continue;
@@ -244,7 +324,7 @@ function findByNameAndCity(points: TigapoPoint[], placeWords: string[], address:
     const streetWords = p.street?.words.filter((w) => addressWords.has(w)).length ?? 0;
     const better =
       !best || HOW_RANK[how] < HOW_RANK[best.match.how] || (how === best.match.how && streetWords > best.streetWords);
-    if (better) best = { match: { name: p.name, operator: p.operator, active: p.active, distanceM: null, how }, streetWords };
+    if (better) best = { match: { name: p.name, operator: p.operator, active: p.active, distanceM: null, how }, point: p, shared, streetWords };
   }
-  return best?.match ?? null;
+  return best;
 }

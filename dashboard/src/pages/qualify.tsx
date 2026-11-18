@@ -332,7 +332,7 @@ function ColMappingPreview({ summary }: {
           </span>
         ))}
         {summary.notesHeaders.length > 0 && (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-muted/30 border border-white/10 text-xs font-mono text-muted-foreground">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-muted/30 border border-border text-xs font-mono text-muted-foreground">
             notes ← {summary.notesHeaders.join(", ")}
           </span>
         )}
@@ -361,12 +361,22 @@ function ScoreBadge({ score, verdict }: { score: number | null; verdict: string 
   );
 }
 
+/**
+ * What the lists show: a lead that is surely an active Tigapo location is "CLIENT", whatever the
+ * AI said. It is not a prospect, so it is kept out of Qualify / Borderline / Disqualify and of CRM
+ * pushes. A "Tigapo?" (maybe) or a former customer stays a prospect, with its badge.
+ */
+function shownVerdict(lead: LeadResult): string | null {
+  return lead.tigapo?.active && lead.tigapo.how === "name" ? "CLIENT" : lead.verdict;
+}
+
 function VerdictBadge({ verdict }: { verdict: string | null }) {
   if (!verdict) return null;
   const map: Record<string, { label: string; class: string }> = {
     QUALIFY:    { label: "QUALIFY",    class: "bg-emerald-500/10 text-emerald-400 border-emerald-500/25" },
     BORDERLINE: { label: "BORDERLINE", class: "bg-amber-500/10 text-amber-400 border-amber-500/25" },
     DISQUALIFY: { label: "DISQUALIFY", class: "bg-rose-500/10 text-rose-400 border-rose-500/25" },
+    CLIENT:     { label: "CLIENT",     class: "bg-sky-500/10 text-sky-500 border-sky-500/25" },
   };
   const v = map[verdict] ?? { label: verdict, class: "bg-muted text-muted-foreground border-muted" };
   return <span className={`inline-flex items-center px-2 py-0.5 rounded border text-xs font-mono font-semibold ${v.class}`}>{v.label}</span>;
@@ -423,7 +433,7 @@ function SigChip({ sig, variant = "auto" }: { sig: string; variant?: "auto" | "m
     ? "bg-violet-500/10 border-violet-500/20 text-violet-400"
     : isPositive
     ? "bg-emerald-500/8 border-emerald-500/20 text-emerald-400"
-    : "bg-muted/30 border-white/10 text-muted-foreground";
+    : "bg-muted/30 border-border text-muted-foreground";
 
   const icon = isMissing ? "✗" : sigIcon(sig);
   const label = sig.replace(/^⚠\s*/, "");
@@ -518,7 +528,7 @@ function CollapsibleSection({
 }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <div className="border-t border-white/10 pt-3 space-y-2">
+    <div className="border-t border-border pt-3 space-y-2">
       <button
         onClick={() => setOpen(!open)}
         className="flex items-center justify-between w-full group"
@@ -560,7 +570,7 @@ function LeadIntelPanel({ lead }: { lead: LeadResult }) {
     lead.verdict === "DISQUALIFY" ? "bg-rose-500/60" : "bg-amber-500/60";
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-[220px_minmax(0,1fr)_260px] gap-px bg-muted/20 rounded-lg overflow-hidden border border-white/10">
+    <div className="grid grid-cols-1 md:grid-cols-[220px_minmax(0,1fr)_260px] gap-px bg-muted/20 rounded-lg overflow-hidden border border-border">
 
       {/* ── Left: Score + profile + analyst note + intel sources ─────────── */}
       <div className="bg-background/70 p-4 flex flex-col gap-3">
@@ -587,7 +597,7 @@ function LeadIntelPanel({ lead }: { lead: LeadResult }) {
 
         {/* Analyst note */}
         {lead.icpExplanation && (
-          <div className="border-t border-white/10 pt-3">
+          <div className="border-t border-border pt-3">
             <p className="text-xs font-mono text-muted-foreground/45 mb-1.5">Analyst note</p>
             <p className="text-xs text-muted-foreground/75 leading-relaxed italic line-clamp-5">
               "{lead.icpExplanation}"
@@ -640,7 +650,7 @@ function LeadIntelPanel({ lead }: { lead: LeadResult }) {
 
         {/* Intel sources */}
         {ss && (
-          <div className="border-t border-white/10 pt-3 mt-auto">
+          <div className="border-t border-border pt-3 mt-auto">
             <p className="text-xs font-mono text-muted-foreground/45 mb-2">Intel sources</p>
             <div className="flex items-center gap-1.5 mb-2 text-xs text-muted-foreground/80 font-mono">
               <FileText className="h-3 w-3 shrink-0" />
@@ -921,7 +931,7 @@ function LeadIntelPanel({ lead }: { lead: LeadResult }) {
 
         {/* Signal coverage bar */}
         {totalSigs > 0 && (
-          <div className="border-t border-white/10 pt-3 mt-auto">
+          <div className="border-t border-border pt-3 mt-auto">
             <div className="flex items-center justify-between mb-2">
               <p className="text-xs font-mono text-muted-foreground/45">Signal coverage</p>
               <span className="text-xs font-mono text-muted-foreground/45 tabular-nums">{coveragePct}%</span>
@@ -993,7 +1003,7 @@ function LeadRow({
 
   return (
     <>
-      <tr className="border-b border-white/10 hover:bg-muted/10 cursor-pointer transition-colors" onClick={() => setExpanded(!expanded)}>
+      <tr className="border-b border-border hover:bg-muted/10 cursor-pointer transition-colors" onClick={() => setExpanded(!expanded)}>
         <td className="py-3 px-4">
           <div className="flex items-center gap-2">
             <StatusIcon status={lead.status} error={lead.error} />
@@ -1056,7 +1066,7 @@ function LeadRow({
           {lead.input.city && <span>{lead.input.city}{lead.input.country ? `, ${lead.input.country}` : ""}</span>}
         </td>
         <td className="py-3 px-4"><ScoreBadge score={lead.score} verdict={lead.verdict} /></td>
-        <td className="py-3 px-4"><VerdictBadge verdict={lead.verdict} /></td>
+        <td className="py-3 px-4"><VerdictBadge verdict={shownVerdict(lead)} /></td>
         <td className="py-3 px-4 text-xs text-muted-foreground max-w-[240px]">
           <p className="line-clamp-2">{lead.icpExplanation || (lead.error ? `Error: ${lead.error}` : "Processing...")}</p>
         </td>
@@ -1107,7 +1117,7 @@ function LeadRow({
         </td>
       </tr>
       {expanded && (
-        <tr className="border-b border-white/10">
+        <tr className="border-b border-border">
           <td colSpan={6} className="px-4 py-3 bg-muted/5">
             <LeadIntelPanel lead={lead} />
           </td>
@@ -1143,7 +1153,7 @@ export function Qualify() {
   const { data: crmStatus } = useQuery({ queryKey: ["crm-status"], queryFn: crmApi.status, staleTime: 60_000 });
   const crmReady = !!crmStatus && (crmStatus.hubspot || crmStatus.salesforce);
   const [bulkPushStatus, setBulkPushStatus] = useState<"idle" | "pushing" | "done" | "error">("idle");
-  const [verdictTab, setVerdictTab] = useState<"ALL" | "QUALIFY" | "BORDERLINE" | "DISQUALIFY">("ALL");
+  const [verdictTab, setVerdictTab] = useState<"ALL" | "QUALIFY" | "BORDERLINE" | "DISQUALIFY" | "CLIENT">("ALL");
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
   const { data: icp } = useQuery({ queryKey: ["icp-active"], queryFn: icpApi.getActive });
@@ -1284,7 +1294,7 @@ export function Qualify() {
 
   const pushBulkQualified = async () => {
     if (!batch) return;
-    const qualified = batch.leads.filter((l) => l.verdict === "QUALIFY" && l.status === "done");
+    const qualified = batch.leads.filter((l) => shownVerdict(l) === "QUALIFY" && l.status === "done");
     if (qualified.length === 0) return;
     setBulkPushStatus("pushing");
     try {
@@ -1312,9 +1322,10 @@ export function Qualify() {
   const isFinished =
     batch?.status === "done" && batch.leads.every((l) => l.status === "done" || l.status === "failed");
   const progress = batch ? Math.round((batch.completedCount / batch.totalCount) * 100) : 0;
-  const qualifyCount    = batch?.leads.filter((l) => l.verdict === "QUALIFY").length    ?? 0;
-  const borderlineCount = batch?.leads.filter((l) => l.verdict === "BORDERLINE").length ?? 0;
-  const disqualifyCount = batch?.leads.filter((l) => l.verdict === "DISQUALIFY").length ?? 0;
+  const qualifyCount    = batch?.leads.filter((l) => shownVerdict(l) === "QUALIFY").length    ?? 0;
+  const borderlineCount = batch?.leads.filter((l) => shownVerdict(l) === "BORDERLINE").length ?? 0;
+  const disqualifyCount = batch?.leads.filter((l) => shownVerdict(l) === "DISQUALIFY").length ?? 0;
+  const clientCount     = batch?.leads.filter((l) => shownVerdict(l) === "CLIENT").length     ?? 0;
 
   useEffect(() => {
     if (!batch || isDone) return;
@@ -1427,7 +1438,7 @@ export function Qualify() {
                       Clear
                     </button>
                   </div>
-                  <div className="rounded-md border border-white/10 overflow-hidden max-h-[220px] overflow-y-auto">
+                  <div className="rounded-md border border-border overflow-hidden max-h-[220px] overflow-y-auto">
                     <table className="w-full text-xs">
                       <thead className="bg-muted/20 sticky top-0">
                         <tr>
@@ -1437,7 +1448,7 @@ export function Qualify() {
                       </thead>
                       <tbody>
                         {leads.map((l, i) => (
-                          <tr key={i} className="border-t border-white/10">
+                          <tr key={i} className="border-t border-border">
                             <td className="px-3 py-2">{l.name}</td>
                             <td className="px-3 py-2 text-muted-foreground truncate max-w-[160px]">
                               {l.url ? l.url.replace(/^https?:\/\/(www\.)?/, "") : <span className="text-muted-foreground/70 italic">none</span>}
@@ -1539,10 +1550,10 @@ export function Qualify() {
                   )}
                   {/* CRM picker */}
                   {crmReady && (
-                  <div className="flex rounded-md border border-white/10 overflow-hidden text-xs font-mono">
+                  <div className="flex rounded-md border border-border overflow-hidden text-xs font-mono">
                     <button
                       onClick={() => { setSelectedCrm("hubspot"); setBulkPushStatus("idle"); }}
-                      className={`px-2.5 py-1 transition-colors ${selectedCrm === "hubspot" ? "bg-orange-500/20 text-orange-300 border-r border-white/10" : "text-muted-foreground hover:bg-muted/20 border-r border-white/10"}`}
+                      className={`px-2.5 py-1 transition-colors ${selectedCrm === "hubspot" ? "bg-orange-500/20 text-orange-300 border-r border-border" : "text-muted-foreground hover:bg-muted/20 border-r border-border"}`}
                     >
                       HubSpot
                     </button>
@@ -1629,19 +1640,19 @@ export function Qualify() {
               )}
               {/* Live 4-tile stats: Total / Qualified / Disqualified / Processed — visible during running AND done */}
               <div className="grid grid-cols-4 gap-2 mt-3">
-                <div className="rounded-lg bg-muted/20 border border-white/10 p-3 text-center">
+                <div className="rounded-lg bg-muted/20 border border-border p-3 text-center">
                   <p className="text-2xl font-mono font-bold text-foreground">{batch.totalCount}</p>
                   <p className="text-xs text-muted-foreground mt-0.5">Total</p>
                 </div>
-                <div className={`rounded-lg border p-3 text-center transition-colors ${qualifyCount > 0 ? "bg-emerald-500/10 border-emerald-500/20" : "bg-muted/20 border-white/10"}`}>
+                <div className={`rounded-lg border p-3 text-center transition-colors ${qualifyCount > 0 ? "bg-emerald-500/10 border-emerald-500/20" : "bg-muted/20 border-border"}`}>
                   <p className={`text-2xl font-mono font-bold ${qualifyCount > 0 ? "text-emerald-400" : "text-muted-foreground"}`}>{qualifyCount}</p>
                   <p className={`text-xs mt-0.5 ${qualifyCount > 0 ? "text-emerald-400/70" : "text-muted-foreground"}`}>Qualified</p>
                 </div>
-                <div className={`rounded-lg border p-3 text-center transition-colors ${disqualifyCount > 0 ? "bg-rose-500/10 border-rose-500/20" : "bg-muted/20 border-white/10"}`}>
+                <div className={`rounded-lg border p-3 text-center transition-colors ${disqualifyCount > 0 ? "bg-rose-500/10 border-rose-500/20" : "bg-muted/20 border-border"}`}>
                   <p className={`text-2xl font-mono font-bold ${disqualifyCount > 0 ? "text-rose-400" : "text-muted-foreground"}`}>{disqualifyCount}</p>
                   <p className={`text-xs mt-0.5 ${disqualifyCount > 0 ? "text-rose-400/70" : "text-muted-foreground"}`}>Disqualified</p>
                 </div>
-                <div className={`rounded-lg border p-3 text-center transition-colors ${batch.completedCount > 0 ? "bg-violet-500/10 border-violet-500/20" : "bg-muted/20 border-white/10"}`}>
+                <div className={`rounded-lg border p-3 text-center transition-colors ${batch.completedCount > 0 ? "bg-violet-500/10 border-violet-500/20" : "bg-muted/20 border-border"}`}>
                   <p className={`text-2xl font-mono font-bold ${batch.completedCount > 0 ? "text-violet-400" : "text-muted-foreground"}`}>{batch.completedCount}</p>
                   <p className={`text-xs mt-0.5 ${batch.completedCount > 0 ? "text-violet-400/70" : "text-muted-foreground"}`}>Processed</p>
                 </div>
@@ -1675,13 +1686,16 @@ export function Qualify() {
             const sortedLeads = batch.leads.slice().sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
             const filteredLeads = verdictTab === "ALL"
               ? sortedLeads
-              : sortedLeads.filter((l) => l.verdict === verdictTab);
+              : sortedLeads.filter((l) => shownVerdict(l) === verdictTab);
 
             const tabs: { label: string; value: typeof verdictTab; count: number; activeClass: string }[] = [
               { label: "All", value: "ALL", count: allCount, activeClass: "bg-muted/60 text-foreground border-muted" },
               { label: "Qualify", value: "QUALIFY", count: qualifyCount, activeClass: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30" },
               { label: "Borderline", value: "BORDERLINE", count: borderlineCount, activeClass: "bg-amber-500/15 text-amber-400 border-amber-500/30" },
               { label: "Disqualify", value: "DISQUALIFY", count: disqualifyCount, activeClass: "bg-rose-500/15 text-rose-400 border-rose-500/30" },
+              ...(clientCount > 0
+                ? [{ label: "Already client", value: "CLIENT" as const, count: clientCount, activeClass: "bg-sky-500/15 text-sky-500 border-sky-500/30" }]
+                : []),
             ];
 
             return (
@@ -1699,7 +1713,7 @@ export function Qualify() {
                         className={`px-3 py-1 rounded-md border text-xs font-mono transition-colors ${
                           verdictTab === tab.value
                             ? tab.activeClass
-                            : "bg-transparent text-muted-foreground border-white/10 hover:border-muted hover:text-foreground"
+                            : "bg-transparent text-muted-foreground border-border hover:border-muted hover:text-foreground"
                         }`}
                       >
                         {tab.label} ({tab.count})
@@ -1710,7 +1724,7 @@ export function Qualify() {
                 <CardContent className="p-0 mt-3">
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm">
-                      <thead className="bg-muted/20 border-y border-white/10">
+                      <thead className="bg-muted/20 border-y border-border">
                         <tr>
                           <th className="text-left px-4 py-2.5 text-xs font-medium text-muted-foreground">Company</th>
                           <th className="text-left px-4 py-2.5 text-xs font-medium text-muted-foreground">Location</th>

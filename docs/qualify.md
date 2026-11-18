@@ -23,7 +23,7 @@ For leads worth contacting, the AI also writes sales notes: pitch angle, opening
 
 The Excel file holds score, verdict, venue type, estimated machines, payment system, competitor, contacts and sales notes.
 
-Leads that are already Tigapo locations get the same **Tigapo** badge as on Maps Search, and the Excel has a Tigapo column. Leads from Maps are matched by position; leads from a list by city, name and street address.
+Leads that are already Tigapo locations get the same **Tigapo** badge as on Maps Search, and the Excel has a Tigapo column. Leads from Maps are matched by position; leads from a list by city, name and street address. Sure, active Tigapo customers go to their own **Already client** tab, out of Qualify / Borderline / Disqualify and of CRM pushes.
 
 ## ICPs
 

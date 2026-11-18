@@ -1,5 +1,6 @@
-import Anthropic, { type ClientOptions } from "@anthropic-ai/sdk";
+import Anthropic, { APIConnectionError, type ClientOptions } from "@anthropic-ai/sdk";
 import { Agent as UndiciAgent } from "undici";
+import { logger } from "../logger.js";
 
 // Claude is opt-in: RECON_ENABLE_CLAUDE=1 plus ANTHROPIC_API_KEY.
 // Without both, leads are scored by the free local scorers.
@@ -29,7 +30,7 @@ let client: Anthropic | null = null;
 // HTTP/1.1 only. On the office network, the HTTPS-inspecting proxy cuts the first request of a
 // new HTTP/2 connection when its body is over 16 KB (ERR_HTTP2_ERROR), and a qualification
 // prompt is ~20 KB. HTTP/1.1 has no such limit.
-const http1Agent = new UndiciAgent({ allowH2: false });
+let http1Agent = new UndiciAgent({ allowH2: false });
 
 function getClient(): Anthropic {
   client ??= new Anthropic({
@@ -40,6 +41,32 @@ function getClient(): Anthropic {
     fetchOptions: { dispatcher: http1Agent } as unknown as ClientOptions["fetchOptions"],
   });
   return client;
+}
+
+/**
+ * After a network cut (Nov 18: 10 s of lost internet), every Claude call kept failing with
+ * "Connection error" until the server was restarted, while a fresh connection worked. On a
+ * connection error the client and its connections are thrown away, so the next try (qualifyLead
+ * retries) opens new ones.
+ */
+function resetOnConnectionError(err: unknown): void {
+  if (!(err instanceof APIConnectionError)) return;
+  // The SDK says only "Connection error."; the cause says what actually failed.
+  const cause = (err as { cause?: { code?: string; message?: string } }).cause;
+  logger.warn({ cause: cause?.code ?? cause?.message }, "Claude connection error, opening new connections");
+  const old = http1Agent;
+  http1Agent = new UndiciAgent({ allowH2: false });
+  client = null;
+  old.destroy().catch(() => {});
+}
+
+function create(params: Anthropic.MessageCreateParamsNonStreaming, signal?: AbortSignal) {
+  return getClient()
+    .messages.create(params, { signal })
+    .catch((err: unknown) => {
+      resetOnConnectionError(err);
+      throw err;
+    });
 }
 
 type JsonSchema = Record<string, unknown>;
@@ -68,17 +95,16 @@ async function ensureWarm(instructions: string, schema: JsonSchema, signal?: Abo
   }
   warmKey = key;
   let written = 0;
-  warming = getClient()
-    .messages.create(
-      {
-        model: claudeModel(),
-        max_tokens: 1,
-        system: systemBlock(instructions),
-        messages: [{ role: "user", content: "." }],
-        output_config: { format: { type: "json_schema", schema } },
-      },
-      { signal },
-    )
+  warming = create(
+    {
+      model: claudeModel(),
+      max_tokens: 1,
+      system: systemBlock(instructions),
+      messages: [{ role: "user", content: "." }],
+      output_config: { format: { type: "json_schema", schema } },
+    },
+    signal,
+  )
     .then((response) => {
       written = response.usage.cache_creation_input_tokens ?? 0;
       warmUntil = Date.now() + WARM_FOR_MS;
@@ -111,7 +137,7 @@ export async function askClaude(
 ): Promise<ClaudeReply> {
   const cache = options.cache !== false;
   const warmWriteTokens = cache ? await ensureWarm(instructions, schema, signal) : 0;
-  const response = await getClient().messages.create(
+  const response = await create(
     {
       model: claudeModel(),
       // Replies reach ~3,600 tokens; a cut-off reply is incomplete JSON, so leave room.
@@ -120,7 +146,7 @@ export async function askClaude(
       messages: [{ role: "user", content: lead }],
       output_config: { format: { type: "json_schema", schema } },
     },
-    { signal },
+    signal,
   );
   // A cache read or write restarts the cache lifetime.
   if (cache && instructions + JSON.stringify(schema) === warmKey) warmUntil = Date.now() + WARM_FOR_MS;

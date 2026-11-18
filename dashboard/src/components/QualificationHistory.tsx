@@ -123,7 +123,7 @@ export function QualificationHistory({ onOpen }: { onOpen: (batchId: string) => 
                     <div className="hidden md:flex items-center gap-1.5 shrink-0 text-xs tabular-nums">
                       <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-emerald-300" title="QUALIFY">{batch.verdicts.qualify} fit</span>
                       <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-amber-300" title="BORDERLINE">{batch.verdicts.borderline} maybe</span>
-                      <span className="rounded-full bg-white/5 px-2 py-0.5 text-muted-foreground" title="DISQUALIFY">{batch.verdicts.disqualify} no</span>
+                      <span className="rounded-full bg-foreground/5 px-2 py-0.5 text-muted-foreground" title="DISQUALIFY">{batch.verdicts.disqualify} no</span>
                     </div>
                     <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground group-hover:text-primary transition-colors shrink-0">
                       <ArrowRight className="h-4 w-4" />

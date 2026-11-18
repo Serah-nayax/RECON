@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { Settings as SettingsIcon, Sparkles, Trash2, Eye, EyeOff, CheckCircle2, Save, KeyRound, Building2 } from "lucide-react";
-import { getCrawlerApiKey } from "@/lib/crawlerAuth";
+import { getCrawlerApiKey, isCrawlerApiKeyAccepted } from "@/lib/crawlerAuth";
 import { useServerInfo } from "@/lib/serverInfo";
 
 interface ConfigEntry {
@@ -172,6 +172,9 @@ export default function Settings() {
   }, [refresh, accessKey]);
 
   const saveAccessKey = async (value: string) => {
+    if (!(await isCrawlerApiKeyAccepted(value))) {
+      throw new Error("This RECON server refuses this key. Ask the RECON admin for the right one.");
+    }
     localStorage.setItem("crawler_api_key", value);
     window.dispatchEvent(new Event("api-key-updated"));
     setAccessKey(value);

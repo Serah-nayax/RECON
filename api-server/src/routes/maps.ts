@@ -24,7 +24,7 @@ import { localiseTerms, termSynonyms } from "../lib/maps/translateTerms.js";
 import { type PlaceRelevance } from "../lib/maps/searchProfile.js";
 import { relevanceOf, relevanceTerms } from "../lib/maps/relevance.js";
 import { MAX_JOB_CELLS, startMapsJob } from "../lib/maps/mapsJobRunner.js";
-import { findTigapoLocation } from "../lib/tigapoLocations.js";
+import { findTigapoLocations } from "../lib/tigapoLocations.js";
 
 const router: IRouter = Router();
 
@@ -247,7 +247,9 @@ router.get("/maps/:jobId", (req, res) => {
     return;
   }
   // Each place also says whether it is already a Tigapo location (see tigapoLocations.ts).
-  const results = withRelevance(job).map((lead) => ({ ...lead, tigapo: findTigapoLocation(lead) }));
+  const leads = withRelevance(job);
+  const tigapo = findTigapoLocations(leads);
+  const results = leads.map((lead, i) => ({ ...lead, tigapo: tigapo[i] }));
   const shownIds = new Set(results.filter((lead) => lead.relevance !== "offTopic").map((lead) => lead.id));
   res.json({ ...job, results, termYield: termYield(job, (lead) => shownIds.has(lead.id)) });
 });
@@ -325,12 +327,13 @@ router.post("/maps/:jobId/resume", (req, res) => {
     res.status(404).json({ error: "Job not found" });
     return;
   }
-  if (job.status !== "paused") {
-    res.status(400).json({ error: "Job is not paused" });
+  // A failed search (e.g. a timeout near the end) resumes too: only its cells not done yet run again.
+  if (job.status !== "paused" && job.status !== "failed") {
+    res.status(400).json({ error: "Job is not paused or failed" });
     return;
   }
 
-  updateMapsJob(job.jobId, { status: "running" });
+  updateMapsJob(job.jobId, { status: "running", error: null });
 
   setImmediate(() => {
     startMapsJob(job.jobId);

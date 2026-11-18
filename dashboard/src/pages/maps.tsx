@@ -331,7 +331,7 @@ function LeadsTable({
                       <Button
                         size="sm"
                         variant="ghost"
-                        className="h-6 px-2 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/20 border border-white/10"
+                        className="h-6 px-2 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/20 border border-border"
                         onClick={() => onSendToQualify(lead)}
                         disabled={qualifyingId === lead.id}
                         title={
@@ -572,13 +572,14 @@ function JobProgress({ jobId, onBack }: { jobId: string; onBack: () => void }) {
               </Button>
             </>
           )}
-          {job.status === "running" && (
+          {(job.status === "running" || job.status === "pending") && (
             <Button variant="outline" size="sm" onClick={() => pauseMut.mutate()} disabled={pauseMut.isPending}>
               <Pause className="h-3.5 w-3.5 mr-1.5" /> Pause
             </Button>
           )}
-          {job.status === "paused" && (
-            <Button variant="outline" size="sm" onClick={() => resumeMut.mutate()} disabled={resumeMut.isPending}>
+          {(job.status === "paused" || (job.status === "failed" && job.completedCells < job.totalCells)) && (
+            <Button variant="outline" size="sm" onClick={() => resumeMut.mutate()} disabled={resumeMut.isPending}
+              title={job.status === "failed" ? "Search again only the areas not done yet; the places found are kept" : undefined}>
               <Play className="h-3.5 w-3.5 mr-1.5" /> Resume
             </Button>
           )}
@@ -717,7 +718,7 @@ function JobProgress({ jobId, onBack }: { jobId: string; onBack: () => void }) {
               )}
             </div>
 
-            <div className="max-h-[600px] overflow-auto rounded-lg border border-white/10">
+            <div className="max-h-[600px] overflow-auto rounded-lg border border-border">
               <LeadsTable
                 leads={shownLeads}
                 selectedFields={selectedFields}
@@ -1089,7 +1090,7 @@ export function MapsSearch() {
                       className={`px-2 py-0.5 rounded text-xs font-mono border transition-colors ${
                         searchTerms.includes(term)
                           ? "bg-primary/15 border-primary/40 text-primary"
-                          : "border-white/10 text-muted-foreground hover:border-primary/30 hover:text-primary/80"
+                          : "border-border text-muted-foreground hover:border-primary/30 hover:text-primary/80"
                       }`}
                     >
                       {searchTerms.includes(term) ? "✓ " : "+ "}{term}
@@ -1154,7 +1155,7 @@ export function MapsSearch() {
             {/* Suggestions (OpenStreetMap): the exact area, outline included */}
             {(suggestions.length > 0 || moreLoading) && (
               <div className="relative">
-                <ul className="absolute z-50 left-0 right-0 mt-1 max-h-72 overflow-auto rounded-md border border-white/10 bg-background shadow-lg">
+                <ul className="absolute z-50 left-0 right-0 mt-1 max-h-72 overflow-auto rounded-md border border-border bg-background shadow-lg">
                   {suggestions.map((s, i) => (
                     <li
                       key={s.osmId}
@@ -1168,7 +1169,7 @@ export function MapsSearch() {
                       {s.context && <span className="text-xs text-muted-foreground truncate">{s.context}</span>}
                     </li>
                   ))}
-                  <li className="px-3 py-1 text-xs text-muted-foreground/80 border-t border-white/10 flex items-center gap-2">
+                  <li className="px-3 py-1 text-xs text-muted-foreground/80 border-t border-border flex items-center gap-2">
                     <span>Enter picks the highlighted area · Esc then Enter searches the text as typed</span>
                     {moreLoading && (
                       <span className="inline-flex items-center gap-1 text-primary/60">

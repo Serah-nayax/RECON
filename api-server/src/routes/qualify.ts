@@ -8,7 +8,7 @@ import type { LeadInput } from "../lib/qualify/qualifyStore.js";
 import { canonicalizeLeadUrl } from "../lib/qualify/leadIdentity.js";
 import { summarizeByMonth, summarizeUsage } from "../lib/qualify/aiUsage.js";
 import { listMapsJobs } from "../lib/maps/mapsStore.js";
-import { findTigapoLocation } from "../lib/tigapoLocations.js";
+import { findTigapoLocations } from "../lib/tigapoLocations.js";
 import type { QualifyBatch } from "../lib/qualify/qualifyStore.js";
 
 /**
@@ -147,10 +147,10 @@ router.get("/qualify/:batchId", (req, res) => {
     return;
   }
   // Each lead also says whether it is already a Tigapo location (see tigapoLocations.ts).
-  const leads = batch.leads.map((lead) => ({
-    ...lead,
-    tigapo: findTigapoLocation({ name: lead.input.name, lat: lead.input.lat, lng: lead.input.lng, city: lead.input.city }),
-  }));
+  const tigapo = findTigapoLocations(
+    batch.leads.map((lead) => ({ name: lead.input.name, lat: lead.input.lat, lng: lead.input.lng, city: lead.input.city })),
+  );
+  const leads = batch.leads.map((lead, i) => ({ ...lead, tigapo: tigapo[i] }));
   res.json({ ...batch, leads, usage: summarizeUsage(batch.leads) });
 });
 

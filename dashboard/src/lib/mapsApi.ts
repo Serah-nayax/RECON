@@ -71,8 +71,8 @@ export interface TigapoMatch {
   /** false: closed or disabled in Tigapo (a former customer). */
   active: boolean;
   distanceM: number | null;
-  /** "name": close and same name; "address": at the same spot, names differ; "maybe": same name up to 1.5 km away. */
-  how: "name" | "address" | "maybe";
+  /** "name": close (or same street address) and same name; "maybe": same name up to 1.5 km away. */
+  how: "name" | "maybe";
 }
 
 export interface GridCell {

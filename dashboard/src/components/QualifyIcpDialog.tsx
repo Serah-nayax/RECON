@@ -82,13 +82,13 @@ export function QualifyIcpDialog({
                   className={`w-full text-left rounded-lg border px-3.5 py-3 transition-colors ${
                     isSelected
                       ? "border-pink-400/50 bg-pink-500/10"
-                      : "border-white/[0.08] hover:border-white/20 hover:bg-white/[0.03]"
+                      : "border-border hover:border-foreground/20 hover:bg-foreground/[0.03]"
                   }`}
                 >
                   <div className="flex items-center gap-2">
                     <span
                       className={`h-3.5 w-3.5 rounded-full border shrink-0 ${
-                        isSelected ? "border-pink-400 bg-pink-400 shadow-[0_0_0_3px_rgba(244,114,182,0.2)]" : "border-white/30"
+                        isSelected ? "border-pink-400 bg-pink-400 shadow-[0_0_0_3px_rgba(244,114,182,0.2)]" : "border-foreground/30"
                       }`}
                     />
                     <span className="text-sm font-medium">{icp.name}</span>

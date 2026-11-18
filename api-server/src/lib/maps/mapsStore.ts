@@ -354,7 +354,8 @@ export function updateCell(jobId: string, cellIndex: number, updates: Partial<Gr
 
 export function pauseMapsJob(jobId: string): boolean {
   const job = store.get(jobId);
-  if (!job || job.status !== "running") return false;
+  // A search waiting for its turn (pending) can be paused too: it is then skipped when its turn comes.
+  if (!job || (job.status !== "running" && job.status !== "pending")) return false;
   const ctrl = pauseSignals.get(jobId);
   if (ctrl) ctrl.abort();
   updateMapsJob(jobId, { status: "paused" });
