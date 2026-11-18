@@ -47,9 +47,8 @@ definitions:
           # Roll out the new image on the dev cluster
           - aws eks update-kubeconfig --region "$AWS_DEFAULT_REGION" --name "$EKS_CLUSTER_NAME"
           - export DEPLOY_IMAGE="$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
-          - export DEPLOY_NAME="$(echo "$K8S_DEPLOYMENT" | sed 's|.*/||')"
-          - kubectl -n "$K8S_NAMESPACE" set image "deployment/$DEPLOY_NAME" "$K8S_CONTAINER=$DEPLOY_IMAGE"
-          - kubectl -n "$K8S_NAMESPACE" rollout status "deployment/$DEPLOY_NAME" --timeout=10m
+          - kubectl -n "$K8S_NAMESPACE" patch "$K8S_DEPLOYMENT" -p "{\"spec\":{\"template\":{\"spec\":{\"containers\":[{\"name\":\"$K8S_CONTAINER\",\"image\":\"$DEPLOY_IMAGE\"}]}}}}"
+          - kubectl -n "$K8S_NAMESPACE" rollout status "$K8S_DEPLOYMENT" --timeout=10m
         after-script:
           - rm -f "$HOME/.kube/config"
 
