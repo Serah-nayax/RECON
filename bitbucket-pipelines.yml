@@ -12,6 +12,8 @@
 #   K8S_NAMESPACE            namespace of the RECON deployment
 #   K8S_DEPLOYMENT           name of the RECON deployment, e.g. recon
 #   K8S_CONTAINER            name of the container inside that deployment, e.g. recon
+# Optional:
+#   KUBECTL_VERSION          default v1.31.0 (keep within one minor version of the cluster)
 
 image: atlassian/default-image:4
 
@@ -28,10 +30,12 @@ definitions:
           - docker
         script:
           - export IMAGE_TAG="${BITBUCKET_COMMIT:0:12}"
-          # Tools: AWS CLI v2 (not in the default image)
+          # Tools: AWS CLI v2 and kubectl (not in the default image)
           - apt-get update -qq && apt-get install -y -qq unzip curl > /dev/null
           - curl -sSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
           - unzip -q /tmp/awscliv2.zip -d /tmp && /tmp/aws/install --update
+          - curl -sSLo /usr/local/bin/kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION:-v1.31.0}/bin/linux/amd64/kubectl"
+          - chmod +x /usr/local/bin/kubectl
           # OIDC: let the AWS SDK assume the IAM role via the step's web-identity token
           - export AWS_WEB_IDENTITY_TOKEN_FILE=$(mktemp)
           - echo "$BITBUCKET_STEP_OIDC_TOKEN" > "$AWS_WEB_IDENTITY_TOKEN_FILE"
@@ -41,30 +45,11 @@ definitions:
           - docker build -t "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" .
           - docker push "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
           # Roll out the new image on the dev cluster
-          - pipe: atlassian/aws-eks-kubectl-run:3.2.0
-            variables:
-              AWS_OIDC_ROLE_ARN: $AWS_ROLE_ARN
-              AWS_DEFAULT_REGION: $AWS_DEFAULT_REGION
-              CLUSTER_NAME: $EKS_CLUSTER_NAME
-              KUBECTL_COMMAND: "set"
-              KUBECTL_ARGS:
-                - "image"
-                - "deployment/$K8S_DEPLOYMENT"
-                - "$K8S_CONTAINER=$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
-                - "--namespace"
-                - "$K8S_NAMESPACE"
-          - pipe: atlassian/aws-eks-kubectl-run:3.2.0
-            variables:
-              AWS_OIDC_ROLE_ARN: $AWS_ROLE_ARN
-              AWS_DEFAULT_REGION: $AWS_DEFAULT_REGION
-              CLUSTER_NAME: $EKS_CLUSTER_NAME
-              KUBECTL_COMMAND: "rollout"
-              KUBECTL_ARGS:
-                - "status"
-                - "deployment/$K8S_DEPLOYMENT"
-                - "--namespace"
-                - "$K8S_NAMESPACE"
-                - "--timeout=10m"
+          - aws eks update-kubeconfig --region "$AWS_DEFAULT_REGION" --name "$EKS_CLUSTER_NAME"
+          - kubectl -n "$K8S_NAMESPACE" set image "deployment/$K8S_DEPLOYMENT" "$K8S_CONTAINER=$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
+          - kubectl -n "$K8S_NAMESPACE" rollout status "deployment/$K8S_DEPLOYMENT" --timeout=10m
+        after-script:
+          - rm -f "$HOME/.kube/config"
 
 pipelines:
   branches:
