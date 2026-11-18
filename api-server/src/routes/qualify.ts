@@ -10,6 +10,8 @@ import { summarizeByMonth, summarizeUsage } from "../lib/qualify/aiUsage.js";
 import { listMapsJobs } from "../lib/maps/mapsStore.js";
 import { findTigapoLocations } from "../lib/tigapoLocations.js";
 import type { QualifyBatch } from "../lib/qualify/qualifyStore.js";
+import { getQualifyOverview } from "../lib/qualify/overview.js";
+import { gzipSync } from "node:zlib";
 
 /**
  * Where a batch's leads come from, for the past qualifications list: the Maps search they were found by
@@ -138,6 +140,21 @@ router.get("/qualify/usage", (_req, res) => {
     b.leads.map((l) => ({ aiUsage: l.aiUsage, completedAt: l.completedAt ?? b.createdAt })),
   );
   res.json({ months: summarizeByMonth(leads) });
+});
+
+// Dashboard: every venue once, with its latest result. Declared before /qualify/:batchId.
+// Gzipped by hand (a few thousand venues, about 1 MB of JSON; the app has no compression middleware).
+router.get("/qualify/overview", (req, res) => {
+  const body = JSON.stringify(getQualifyOverview());
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Vary", "Accept-Encoding");
+  if (req.acceptsEncodings("gzip", "identity") === "gzip") {
+    res.setHeader("Content-Encoding", "gzip");
+    res.end(gzipSync(body));
+    return;
+  }
+  res.end(body);
 });
 
 router.get("/qualify/:batchId", (req, res) => {

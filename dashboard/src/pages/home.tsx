@@ -4,7 +4,7 @@ import { Link } from "wouter";
 import { format } from "date-fns";
 import { Map, ListChecks, BookOpen, ArrowRight, Loader2, MapPin, Target, Sparkles, Search } from "lucide-react";
 import { mapsApi } from "@/lib/mapsApi";
-import { icpApi, qualifyApi } from "@/lib/qualifyApi";
+import { icpApi, qualifyApi, overviewApi } from "@/lib/qualifyApi";
 import { Card } from "@/components/ui/card";
 import { stepStyle } from "@/lib/steps";
 
@@ -56,7 +56,9 @@ export default function Home() {
   const { data: icp } = useQuery({ queryKey: ["active-icp"], queryFn: () => icpApi.getActive(), staleTime: 60_000 });
   const { data: jobs } = useQuery({ queryKey: ["maps-jobs"], queryFn: () => mapsApi.listJobs() });
   const { data: batches } = useQuery({ queryKey: ["qualify-batches"], queryFn: qualifyApi.listBatches });
-
+  // Venues counted once (re-runs and the same place in two batches are not added up).
+  const { data: overview } = useQuery({ queryKey: ["qualify-overview"], queryFn: overviewApi.get, staleTime: 30_000 });
+  const scoredVenues = overview?.venues.filter((v) => v.lastAt) ?? [];
 
   const recentJobs = (jobs?.jobs ?? []).slice(0, 4);
   const allJobs = jobs?.jobs ?? [];
@@ -69,14 +71,14 @@ export default function Home() {
       color: "text-sky-300 bg-sky-400/10",
     },
     {
-      label: "Leads qualified",
-      value: batches ? (batches.batches ?? []).reduce((n, b) => n + b.completedCount, 0).toLocaleString() : "…",
+      label: "Venues qualified",
+      value: overview ? scoredVenues.length.toLocaleString() : "…",
       icon: Target,
       color: "text-pink-300 bg-pink-400/10",
     },
     {
       label: "Good fits (QUALIFY)",
-      value: batches ? (batches.batches ?? []).reduce((n, b) => n + b.verdicts.qualify, 0).toLocaleString() : "…",
+      value: overview ? scoredVenues.filter((v) => v.status === "QUALIFY").length.toLocaleString() : "…",
       icon: Sparkles,
       color: "text-emerald-300 bg-emerald-400/10",
     },
@@ -106,7 +108,8 @@ export default function Home() {
         {stats.map((st) => {
           const Icon = st.icon;
           return (
-            <Card key={st.label} className="p-4 flex items-center gap-3">
+            <Link key={st.label} href={st.label === "Searches" || st.label === "Places found" ? "/maps" : "/dashboard"}>
+            <Card className="card-lift p-4 flex items-center gap-3 cursor-pointer h-full">
               <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${st.color}`}>
                 <Icon className="h-5 w-5" />
               </div>
@@ -115,6 +118,7 @@ export default function Home() {
                 <p className="text-xs text-muted-foreground mt-1">{st.label}</p>
               </div>
             </Card>
+            </Link>
           );
         })}
       </section>

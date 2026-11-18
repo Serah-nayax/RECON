@@ -4,6 +4,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
 import Home from "@/pages/home";
+import Dashboard from "@/pages/dashboard";
 import { IcpSettings } from "@/pages/icp";
 import { Qualify } from "@/pages/qualify";
 import Settings from "@/pages/settings";
@@ -17,6 +18,7 @@ function Router() {
     <Layout>
       <Switch>
         <Route path="/" component={Home} />
+        <Route path="/dashboard" component={Dashboard} />
         <Route path="/icp" component={IcpSettings} />
         <Route path="/qualify" component={Qualify} />
         <Route path="/maps" component={MapsSearch} />

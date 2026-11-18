@@ -62,35 +62,35 @@
 :root {
   /* Light theme, the default. Same single blue accent; green, amber and red stay for verdicts and statuses. */
   --background: 210 20% 98%;
-  --foreground: 222 30% 12%;
+  --foreground: 222 40% 9%;
   --card: 0 0% 100%;
-  --card-foreground: 222 30% 12%;
-  --card-border: 214 20% 88%;
+  --card-foreground: 222 40% 9%;
+  --card-border: 214 20% 84%;
   --popover: 0 0% 100%;
-  --popover-foreground: 222 30% 12%;
-  --popover-border: 214 20% 88%;
+  --popover-foreground: 222 40% 9%;
+  --popover-border: 214 20% 84%;
   --primary: 217 91% 52%;
   --primary-foreground: 0 0% 100%;
   --secondary: 210 20% 93%;
-  --secondary-foreground: 222 30% 12%;
+  --secondary-foreground: 222 40% 9%;
   --muted: 210 20% 94%;
-  --muted-foreground: 215 16% 40%;
+  --muted-foreground: 220 22% 27%;
   --accent: 210 20% 93%;
-  --accent-foreground: 222 30% 12%;
+  --accent-foreground: 222 40% 9%;
   --destructive: 0 72% 51%;
   --destructive-foreground: 0 0% 100%;
-  --border: 214 20% 88%;
+  --border: 214 20% 84%;
   --input: 214 20% 82%;
   --ring: 217 91% 52%;
   --radius: 0.625rem;
 
   --sidebar: 210 20% 97%;
-  --sidebar-foreground: 222 30% 12%;
-  --sidebar-border: 214 20% 88%;
+  --sidebar-foreground: 222 40% 9%;
+  --sidebar-border: 214 20% 84%;
   --sidebar-primary: 217 91% 52%;
   --sidebar-primary-foreground: 0 0% 100%;
   --sidebar-accent: 210 20% 93%;
-  --sidebar-accent-foreground: 222 30% 12%;
+  --sidebar-accent-foreground: 222 40% 9%;
   --sidebar-ring: 217 91% 52%;
 
   /* "font-mono" was used for most labels: it now means Inter with aligned digits. Code keeps a monospace font. */
@@ -104,6 +104,18 @@
   --opaque-button-border-intensity: 9;
   --elevate-1: rgba(0,0,0,.03);
   --elevate-2: rgba(0,0,0,.06);
+
+  /* Dashboard charts (validated with the dataviz palette check). Verdicts use the status colours, always with an icon and a label. */
+  --viz-client: #2a78d6;
+  --viz-qualify: #0ca30c;
+  --viz-borderline: #fab219;
+  --viz-disqualify: #d03b3b;
+  --viz-unscored: #c3c8d0;
+  --viz-seq: #2a78d6;
+  --viz-seq-track: #dbe8f8;
+  --viz-grid: #e6e9ee;
+  --logo-orbit: #64748b;
+  --logo-moon-edge: #d99a00;
 }
 
 .dark {
@@ -147,6 +159,17 @@
 
   --button-outline: rgba(255,255,255, .12);
   --badge-outline: rgba(255,255,255, .08);
+
+  --viz-client: #3987e5;
+  --viz-qualify: #0ca30c;
+  --viz-borderline: #fab219;
+  --viz-disqualify: #e66767;
+  --viz-unscored: #4a505b;
+  --viz-seq: #3987e5;
+  --viz-seq-track: #1d2a3d;
+  --viz-grid: #262b33;
+  --logo-orbit: #e2e8f0;
+  --logo-moon-edge: #fff3b0;
 
   --opaque-button-border-intensity: 9;
   --elevate-1: rgba(255,255,255, .04);

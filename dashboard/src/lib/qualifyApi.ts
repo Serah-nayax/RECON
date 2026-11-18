@@ -284,3 +284,41 @@ export const crmApi = {
       body: JSON.stringify(payload),
     }),
 };
+// ── Dashboard ────────────────────────────────────────────────────────────────
+
+export type VenueStatus = "CLIENT" | "QUALIFY" | "BORDERLINE" | "DISQUALIFY" | "FAILED" | "PENDING";
+
+/** A venue counted once across every batch, with its latest successful result. */
+export interface OverviewVenue {
+  name: string;
+  url: string;
+  address: string | null;
+  country: string;
+  icp: string;
+  status: VenueStatus;
+  verdict: LeadResult["verdict"];
+  score: number | null;
+  phone: string | null;
+  recommendedAction: string | null;
+  batchId: string;
+  leadId: string;
+  firstAt: string | null;
+  lastAt: string | null;
+  runs: number;
+  verdictChanged: boolean;
+  tigapoOperator: string | null;
+  error: string | null;
+}
+
+export interface QualifyOverview {
+  generatedAt: string;
+  batches: number;
+  attempts: number;
+  icps: string[];
+  venues: OverviewVenue[];
+  cost: { total: UsageSummary; months: MonthUsage[] };
+}
+
+export const overviewApi = {
+  get: () => apiFetch<QualifyOverview>("/api/qualify/overview"),
+};

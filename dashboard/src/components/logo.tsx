@@ -26,7 +26,7 @@ function usePrefersReducedMotion(): boolean {
 
 function Moon({ visibleIn }: { visibleIn: "front" | "back" }) {
   return (
-    <circle r="2.3" fill="#ffcc00" stroke="#fff3b0" strokeWidth="0.4">
+    <circle r="2.3" fill="#ffcc00" stroke="var(--logo-moon-edge)" strokeWidth="0.4">
       <animateMotion dur={`${ORBIT_SECONDS}s`} repeatCount="indefinite" path={ORBIT_FULL} />
       {/* First half of the path is the front of the orbit, second half the back. */}
       <animate
@@ -74,7 +74,7 @@ export function Logo({
         {detailed && (
           <ellipse cx="16" cy="17" rx="19" ry="7" stroke="#ffcc00" strokeWidth="0.3" opacity="0.25" strokeDasharray="1 1.5" />
         )}
-        <path d={ORBIT_BACK} stroke="#e2e8f0" strokeWidth="0.7" opacity="0.35" />
+        <path d={ORBIT_BACK} stroke="var(--logo-orbit)" strokeWidth="0.8" opacity="0.5" />
         {moving && <Moon visibleIn="back" />}
       </g>
 
@@ -85,8 +85,8 @@ export function Logo({
       </g>
 
       <g transform="rotate(-20 16 17)">
-        <path d={ORBIT_FRONT} stroke="#e2e8f0" strokeWidth="0.9" opacity="0.7" />
-        {moving ? <Moon visibleIn="front" /> : <circle cx="27.1" cy="19.96" r="2.3" fill="#ffcc00" stroke="#fff3b0" strokeWidth="0.4" />}
+        <path d={ORBIT_FRONT} stroke="var(--logo-orbit)" strokeWidth="1.1" opacity="1" />
+        {moving ? <Moon visibleIn="front" /> : <circle cx="27.1" cy="19.96" r="2.3" fill="#ffcc00" stroke="var(--logo-moon-edge)" strokeWidth="0.4" />}
       </g>
 
       {detailed &&

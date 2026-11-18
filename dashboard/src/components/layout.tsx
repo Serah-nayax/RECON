@@ -1,5 +1,5 @@
 import { Link, useLocation } from "wouter";
-import { Settings, AlertTriangle, Map, ListChecks, BookOpen, Moon, Sun } from "lucide-react";
+import { Settings, AlertTriangle, Map, ListChecks, BookOpen, Moon, Sun, LayoutDashboard } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Logo } from "@/components/logo";
 import { HelpModal } from "@/components/help-modal";
@@ -46,7 +46,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
     { href: "/maps", label: "Maps Search", icon: Map, step: 2 },
     { href: "/qualify", label: "Lead Qualifier", icon: ListChecks, step: 3 },
   ];
-  const sideLinks = [{ href: "/settings", label: "Settings", icon: Settings }];
+  const sideLinks = [
+    { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+    { href: "/settings", label: "Settings", icon: Settings },
+  ];
   const linkClass = (href: string) =>
     `flex items-center gap-2 whitespace-nowrap px-3 py-1.5 rounded-lg transition-colors text-sm ${
       location.startsWith(href)
@@ -58,8 +61,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
     <div className="app-bg flex min-h-screen w-full flex-col text-foreground selection:bg-primary selection:text-primary-foreground font-sans">
       <header className="sticky top-0 z-50 flex h-16 items-center gap-2 border-b border-border bg-background/70 px-6 backdrop-blur-xl">
         <Link href="/" className="group flex items-center gap-2 mr-6 font-semibold tracking-tight text-foreground hover:text-primary transition-colors" data-testid="link-home-logo">
-          <Logo animated className="h-8 w-8 drop-shadow-[0_0_10px_rgba(255,77,94,0.35)] transition-transform group-hover:scale-110" />
-          <span className="text-lg tracking-[0.12em]">RECON</span>
+          <Logo animated className="h-9 w-9 dark:drop-shadow-[0_0_10px_rgba(255,77,94,0.35)] transition-transform group-hover:scale-110" />
+          <span className="text-lg font-bold tracking-[0.12em] text-foreground">RECON</span>
         </Link>
         <nav className="flex items-center gap-1">
           {mainLinks.map((link) => {
