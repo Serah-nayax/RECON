@@ -8,6 +8,7 @@
 2. **Maps search.** RECON scans Google Maps square by square across the area, so no place is missed, and collects every result: name, address, website, phone, rating, category. Each search term is also searched in the country's language. A first list is ready in a few minutes, the rest comes after (see [Maps search](docs/maps-search.md)).
 3. **Qualification.** The AI (Claude Haiku) reads each place's website and Maps info, like a sales rep doing research, and gives a score from 0 to 100 with a verdict: QUALIFY, BORDERLINE or DISQUALIFY. No limit on the number of leads, and stable verdicts (2 opinions, plus a 3rd if they disagree).
 4. **Excel export for sales.** Score, verdict, venue type, estimated machines, payment system, competitor, contacts.
+5. **Dashboard.** Every venue qualified so far, counted once: good fits, borderline, disqualify and already client, by week, country and ICP, the AI cost, and the venue list to download in Excel (see [Dashboard](docs/qualify.md#dashboard)).
 
 ## Quick start (Windows)
 

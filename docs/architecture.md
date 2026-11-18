@@ -18,5 +18,6 @@ RECON is one program that runs on a PC (or a server) and opens in the browser.
 | A page of the app | `dashboard/src/pages/` |
 | How Maps is searched, translations of search terms | `api-server/src/lib/maps/` |
 | How a lead is scored | `api-server/src/lib/qualify/` |
+| Dashboard figures (venues counted once) | `api-server/src/lib/qualify/overview.ts`, page `dashboard/src/pages/dashboard.tsx` |
 | The ICPs | `api-server/src/lib/icpStore.ts` |
 | The database tables | `lib/db/src/schema/` |

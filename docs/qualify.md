@@ -25,6 +25,18 @@ The Excel file holds score, verdict, venue type, estimated machines, payment sys
 
 Leads that are already Tigapo locations get the same **Tigapo** badge as on Maps Search, and the Excel has a Tigapo column. Leads from Maps are matched by position; leads from a list by city, name and street address. Sure, active Tigapo customers go to their own **Already client** tab, out of Qualify / Borderline / Disqualify and of CRM pushes.
 
+## Dashboard
+
+The **Dashboard** page (top right) shows every venue qualified so far, counted once: a venue qualified again, or found in two searches, shows only its latest result.
+
+- Counts of Qualify, Borderline, Disqualify and Already client; a click opens that list.
+- New venues qualified per week, and the spread of scores.
+- By country and by ICP (click one to filter the page). Venues scored with an ICP that was later deleted are counted under the closest current ICP.
+- AI cost this month and per venue.
+- The venue list by tab (Good fits, Borderline, Already client, Disqualify, Not scored, All), with a search box and an **Excel** button that downloads the rows shown.
+
+The home page counts use the same venues.
+
 ## ICPs
 
 An ICP describes the customers you want: who they are, what makes a good lead, what rules one out. One ICP is active at a time for the whole team. It is used by the Qualifier and suggests its search terms on the Maps page. Each ICP's search terms can be changed on the ICP page.
