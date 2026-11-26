@@ -45,9 +45,9 @@ function StatusDot({ status }: { status: string }) {
 /** The logo, large: the moon circling the planet, places twinkling, a scan wave on hover. */
 function Planet() {
   return (
-    <div className="group relative hidden md:flex h-44 w-44 shrink-0 items-center justify-center" aria-hidden="true">
-      <div className="absolute inset-6 rounded-full bg-[radial-gradient(circle,rgba(255,77,94,0.28),transparent_70%)] blur-xl" />
-      <Logo animated detailed className="relative h-36 w-36 transition-transform duration-500 group-hover:scale-105" />
+    <div className="group relative hidden md:flex h-24 w-24 shrink-0 items-center justify-center" aria-hidden="true">
+      <div className="absolute inset-3 rounded-full bg-[radial-gradient(circle,rgba(255,77,94,0.28),transparent_70%)] blur-xl" />
+      <Logo animated detailed className="relative h-20 w-20 transition-transform duration-500 group-hover:scale-105" />
     </div>
   );
 }
@@ -86,17 +86,17 @@ export default function Home() {
   const recentBatches = (batches?.batches ?? []).slice(0, 4);
 
   return (
-    <div className="space-y-10 animate-in fade-in duration-500">
-      <section className="pt-6 flex items-center justify-between gap-10">
+    <div className="space-y-6 animate-in fade-in duration-500">
+      <section className="pt-2 flex items-center justify-between gap-6">
         <div>
-        <p className="text-xs font-medium uppercase tracking-[0.2em] text-primary/80 mb-3">Prospecting for Tigapo</p>
-        <h1 className="text-4xl font-semibold tracking-tight leading-tight">
+        <p className="text-xs font-medium uppercase tracking-[0.2em] text-primary/80 mb-1.5">Prospecting for Tigapo</p>
+        <h1 className="text-2xl font-semibold tracking-tight leading-tight">
           Find venues.{" "}
           <span className="bg-gradient-to-r from-pink-400 via-orange-400 to-amber-300 bg-clip-text text-transparent">
             Keep the ones that fit.
           </span>
         </h1>
-        <p className="text-muted-foreground mt-3 max-w-2xl leading-relaxed">
+        <p className="text-sm text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
           RECON lists the places of a kind in any area from Google Maps, then scores each one against your ideal
           customer profile.
         </p>

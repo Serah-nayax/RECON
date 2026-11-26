@@ -62,6 +62,9 @@ Return ONLY valid JSON with this exact structure:
 
 type EditorTab = "overview" | "signals" | "bands" | "prompt";
 
+/** "Tigapo — Street Route" → "Street Route": every profile carries the prefix. */
+const shortIcpName = (name: string) => name.replace(/^(Nayax \/ )?Tigapo — /, "");
+
 function IcpEditor({
   icp,
   onSave,
@@ -136,8 +139,10 @@ function IcpEditor({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-2">
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div className="min-w-0">
+        <h2 className="text-lg font-semibold leading-tight">{shortIcpName(icp.name)}</h2>
+        <div className="flex items-center gap-2 mt-1.5">
           {icp.isActive ? (
             <Badge className="bg-emerald-500/15 text-emerald-400 border-emerald-500/30 border font-mono text-xs">
               <CheckCircle2 className="h-3 w-3 mr-1" /> Active
@@ -155,8 +160,9 @@ function IcpEditor({
             </Button>
           )}
           <span className="text-xs text-muted-foreground font-mono">
-            Updated {new Date(icp.updatedAt).toLocaleString()}
+            Updated {new Date(icp.updatedAt).toLocaleDateString()}
           </span>
+        </div>
         </div>
         <div className="flex gap-2">
           {!icp.isActive && (
@@ -204,43 +210,30 @@ function IcpEditor({
       </div>
 
       {activeTab === "overview" && (
-        <div className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Profile Name</CardTitle>
-              <CardDescription>A short label for this ICP (shown in batch reports).</CardDescription>
-            </CardHeader>
-            <CardContent>
+        <Card>
+          <CardContent className="pt-6 space-y-5">
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium">Name</label>
               <Input
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
                 placeholder="e.g. FEC Arcade Venues"
-                className="bg-background/50 border-muted font-mono"
+                className="bg-background/50 border-muted"
               />
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">ICP Description</CardTitle>
-              <CardDescription>Describe who you are selling to. Be specific — given to the AI for lead scoring.</CardDescription>
-            </CardHeader>
-            <CardContent>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium">Description</label>
+              <p className="text-xs text-muted-foreground">Who we sell to. Given to the AI to score leads, and to pick each lead's profile in "All profiles" mode.</p>
               <Textarea
                 value={form.description}
                 onChange={(e) => setForm({ ...form, description: e.target.value })}
                 placeholder="e.g. We sell cashless payment solutions to family entertainment centers with 15+ arcade machines..."
-                className="bg-background/50 border-muted min-h-[140px] resize-none"
+                className="bg-background/50 border-muted min-h-[180px]"
               />
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Maps search terms</CardTitle>
-              <CardDescription>
-                Offered as suggestions on the Maps Search page when this ICP is active. Type a term and press Enter to add it.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium">Maps search terms</label>
+              <p className="text-xs text-muted-foreground">Suggested on the Maps Search page when this profile is active. Type a term and press Enter.</p>
               <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-muted bg-background/50 px-2 py-2">
                 {form.searchTerms.map((term) => (
                   <span key={term} className="inline-flex items-center gap-1 rounded bg-primary/15 border border-primary/30 px-2 py-0.5 text-xs font-mono text-primary">
@@ -266,9 +259,9 @@ function IcpEditor({
                   className="flex-1 min-w-[160px] bg-transparent text-sm placeholder:text-muted-foreground/70 focus:outline-none"
                 />
               </div>
-            </CardContent>
-          </Card>
-        </div>
+            </div>
+          </CardContent>
+        </Card>
       )}
 
       {activeTab === "signals" && (
@@ -522,43 +515,54 @@ export function IcpSettings() {
         icon={BookOpen}
         step={1}
         title="ICP Library"
-        description="Choose who we are looking for: pick a profile and set it active, or create one. The active profile suggests the Maps search terms and scores every lead."
-        actions={<>
-          <Button size="sm" onClick={() => setShowNewForm(true)}>
-            <Plus className="h-4 w-4" />
-            New ICP
-          </Button>
-        </>}
+        description="Who we are looking for. Choose how leads are scored, then open a profile to see or edit it."
       />
 
       {icps.length > 1 && (
         <Card className="border-border">
-          <CardContent className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <p className="text-sm font-medium">Qualify with</p>
-              <p className="text-xs text-muted-foreground">
-                {data?.allProfiles
-                  ? `All ${icps.length} profiles: the AI matches each lead to its profile, then scores it with that profile. One search and one qualification find every kind of prospect.`
-                  : `The active profile only (${active?.name ?? "none"}). Leads of another profile score low.`}
-              </p>
-            </div>
-            <div className="flex shrink-0 rounded-lg border border-border p-0.5 font-mono text-xs">
-              {[
-                { on: false, label: "Active profile" },
-                { on: true, label: "All profiles" },
-              ].map((opt) => (
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">How leads are scored</CardTitle>
+            <p className="text-xs text-muted-foreground">Applies to the next qualifications (Qualify page and Maps "Qualify").</p>
+          </CardHeader>
+          <CardContent className="grid sm:grid-cols-2 gap-3">
+            {[
+              {
+                on: false,
+                title: "One profile",
+                text: `Every lead is scored for ${(active?.name ?? "the active profile").replace(/^(Nayax \/ )?Tigapo — /, "")} only. A good prospect of another kind (a barcade, an operator) gets a low score. Change the profile with "Set active" below.`,
+              },
+              {
+                on: true,
+                title: `All ${icps.length} profiles`,
+                text: "For each lead the AI first picks the profile it fits, then scores it for that profile. One search and one qualification find every kind of prospect; the profile is shown with each result. One more short AI step per lead.",
+              },
+            ].map((opt) => {
+              const selected = !!data?.allProfiles === opt.on;
+              return (
                 <button
-                  key={opt.label}
+                  key={opt.title}
                   disabled={allProfilesMutation.isPending}
-                  onClick={() => !!data?.allProfiles !== opt.on && allProfilesMutation.mutate(opt.on)}
-                  className={`px-3 py-1.5 rounded-md transition-colors ${
-                    !!data?.allProfiles === opt.on ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
+                  onClick={() => !selected && allProfilesMutation.mutate(opt.on)}
+                  className={`text-left rounded-lg border p-3 transition-colors ${
+                    selected ? "border-primary bg-primary/10" : "border-border hover:border-primary/50 hover:bg-muted/30"
                   }`}
                 >
-                  {opt.label}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold">{opt.title}</span>
+                    {selected ? (
+                      <Badge className="bg-primary text-primary-foreground font-mono text-[10px]">
+                        <CheckCircle2 className="h-3 w-3 mr-1" /> In use
+                      </Badge>
+                    ) : allProfilesMutation.isPending ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                    ) : (
+                      <span className="text-[11px] font-mono text-muted-foreground">Click to use</span>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-1.5">{opt.text}</p>
                 </button>
-              ))}
-            </div>
+              );
+            })}
           </CardContent>
         </Card>
       )}
@@ -594,13 +598,19 @@ export function IcpSettings() {
         </Card>
       )}
 
-      <div className="grid md:grid-cols-[240px_1fr] gap-6">
+      <div className="grid md:grid-cols-[260px_1fr] gap-6">
         <div className="space-y-1">
-          <p className="text-xs font-mono text-muted-foreground mb-2 px-1">Profiles</p>
+          <div className="flex items-center justify-between mb-2 px-1">
+            <p className="text-sm font-medium">Profiles</p>
+            <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setShowNewForm(true)}>
+              <Plus className="h-3.5 w-3.5" /> New
+            </Button>
+          </div>
           {icps.map((icp) => (
             <button
               key={icp.id}
               onClick={() => setSelectedId(icp.id)}
+              title={icp.name}
               className={`w-full text-left px-3 py-2.5 rounded-lg border transition-all ${
                 selectedIcp?.id === icp.id
                   ? "border-primary/50 bg-primary/10 text-primary"
@@ -608,14 +618,14 @@ export function IcpSettings() {
               }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-medium truncate">{icp.name}</span>
-                {icp.isActive && (
-                  <span className="shrink-0 h-1.5 w-1.5 rounded-full bg-emerald-400" title="Active" />
+                <span className="text-sm font-medium">{shortIcpName(icp.name)}</span>
+                {icp.isActive && !data?.allProfiles && (
+                  <span className="shrink-0 text-[10px] font-mono text-emerald-500">Active</span>
+                )}
+                {data?.allProfiles && (
+                  <span className="shrink-0 h-1.5 w-1.5 rounded-full bg-emerald-400" title="Used for scoring (all profiles)" />
                 )}
               </div>
-              <p className="text-xs text-muted-foreground/80 mt-0.5 font-mono">
-                {new Date(icp.updatedAt).toLocaleDateString()}
-              </p>
             </button>
           ))}
           {icps.length === 0 && (
