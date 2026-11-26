@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
-import { Settings as SettingsIcon, Sparkles, Trash2, Eye, EyeOff, CheckCircle2, Save, KeyRound, Building2 } from "lucide-react";
+import { Settings as SettingsIcon, Sparkles, Trash2, Eye, EyeOff, CheckCircle2, Save, KeyRound, Building2, Database, Upload } from "lucide-react";
 import { getCrawlerApiKey, isCrawlerApiKeyAccepted } from "@/lib/crawlerAuth";
 import { useServerInfo } from "@/lib/serverInfo";
 
@@ -148,6 +148,141 @@ function SecretRow({
   );
 }
 
+// ── Tigapo exports: the customers flagged "Already client" ────────────────────
+
+interface TigapoStatus {
+  source: "upload" | "folder" | null;
+  files: { kind: string; name: string; at: string }[];
+  locations: number;
+  active: number;
+}
+
+/** After this many days the exports are shown as old: new customers would not be flagged. */
+const STALE_DAYS = 30;
+
+function readBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ""));
+    reader.onerror = () => reject(reader.error ?? new Error(`Could not read ${file.name}`));
+    reader.readAsDataURL(file);
+  });
+}
+
+function TigapoCard() {
+  const { toast } = useToast();
+  const [status, setStatus] = useState<TigapoStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      setStatus((await (await apiFetch("/tigapo/files")).json()) as TigapoStatus);
+    } catch {
+      setStatus(null);
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const upload = async (list: FileList | null) => {
+    if (!list || list.length === 0) return;
+    setBusy(true);
+    try {
+      const files = await Promise.all([...list].map(async (f) => ({ name: f.name, base64: await readBase64(f) })));
+      const res = await apiFetch("/tigapo/files", { method: "POST", body: JSON.stringify({ files }) });
+      const next = (await res.json()) as TigapoStatus;
+      setStatus(next);
+      toast({ title: "Tigapo files uploaded", description: `${next.locations} locations (${next.active} active).` });
+    } catch (err) {
+      toast({ title: "Files not uploaded", description: (err as Error).message, variant: "destructive" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    if (!window.confirm("Remove the uploaded Tigapo files?")) return;
+    setBusy(true);
+    try {
+      setStatus((await (await apiFetch("/tigapo/files", { method: "DELETE" })).json()) as TigapoStatus);
+    } catch (err) {
+      toast({ title: "Not removed", description: (err as Error).message, variant: "destructive" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card className="border-border">
+      <CardHeader>
+        <div className="flex items-center justify-between">
+          <CardTitle className="font-mono flex items-center gap-2">
+            <Database className="w-4 h-4" /> Tigapo customers
+          </CardTitle>
+          {status && (
+            <Badge variant={status.locations > 0 ? "default" : "secondary"} className="font-mono text-xs">
+              {status.locations > 0 ? `${status.locations} locations` : "No file"}
+            </Badge>
+          )}
+        </div>
+        <CardDescription>
+          The Tigapo exports used to flag the places that are already customers: Locations.xlsx, the Locations CSV
+          (addresses and GPS) and Customers.xlsx. Ask QA or R&D for a new export, then upload the files here.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3 pt-0">
+        {status && status.locations > 0 && (() => {
+          const last = Math.max(...status.files.map((f) => new Date(f.at).getTime()));
+          const days = Math.floor((Date.now() - last) / 86_400_000);
+          const old = days >= STALE_DAYS;
+          return (
+            <div className="space-y-1">
+              <p className={`text-sm font-medium ${old ? "text-amber-600" : ""}`}>
+                {status.source === "upload" ? "Uploaded" : "Updated"} {new Date(last).toLocaleDateString()} (
+                {days === 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`})
+                {old && " · time to ask for a new export"}
+              </p>
+              <div className="text-xs font-mono text-muted-foreground space-y-1">
+                <p>
+                  {status.active} active · from {status.source === "upload" ? "the uploaded files" : "the SharePoint folder (this PC)"}
+                </p>
+                {status.files.map((f) => (
+                  <p key={f.kind}>
+                    {f.name} · {new Date(f.at).toLocaleString()}
+                  </p>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
+        <div className="flex items-center gap-3">
+          <Button size="sm" asChild disabled={busy} className="font-mono gap-1.5">
+            <label className={busy ? "pointer-events-none opacity-50" : "cursor-pointer"}>
+              <Upload className="w-3.5 h-3.5" /> {busy ? "Uploading…" : "Upload files"}
+              <input
+                type="file"
+                multiple
+                accept=".xlsx,.csv"
+                className="hidden"
+                onChange={(e) => {
+                  void upload(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+          </Button>
+          {status?.source === "upload" && (
+            <button onClick={remove} disabled={busy} className="font-mono text-xs text-muted-foreground hover:text-destructive">
+              Remove uploaded files
+            </button>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 export default function Settings() {
@@ -202,7 +337,7 @@ export default function Settings() {
 
   return (
     <div className="max-w-2xl mx-auto space-y-6 animate-in fade-in duration-500">
-      <PageHeader icon={SettingsIcon} title="Settings" description="Access to this RECON server, AI scoring and CRM account." />
+      <PageHeader icon={SettingsIcon} title="Settings" description="Access to this RECON server, Tigapo customers, AI scoring and CRM account." />
 
       {/* Access */}
       <Card className="border-border">
@@ -227,6 +362,8 @@ export default function Settings() {
           </CardContent>
         )}
       </Card>
+
+      <TigapoCard key={accessKey} />
 
       {/* AI */}
       <Card className="border-border">

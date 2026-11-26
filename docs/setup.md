@@ -25,7 +25,7 @@ After pulling new code: `start-recon.cmd rebuild`.
 
 Advanced: `MAPS_CONCURRENCY`, `QUALIFY_CONCURRENCY`, `MAPS_PROXY_URL`, `LOG_LEVEL`.
 
-**Tigapo locations:** put the Tigapo exports in `data/tigapo/` (`Locations.xlsx`, `Customers.xlsx`, `Locations*.csv`). This folder is never committed. A new export is picked up without a restart.
+**Tigapo locations:** RECON reads the Tigapo exports (`Locations.xlsx`, `Customers.xlsx`, `Locations*.csv`) from the SharePoint folder **Tigapo_Team - Tools / Tigapo data**, synced by OneDrive (`OneDrive - Nayax LTD\Tigapo_Team - Tools\Tigapo data`), the same files as the FEC app. Without that folder it falls back to `data/tigapo/` (never committed), or to `TIGAPO_DATA_DIR`. A new export is picked up without a restart. The hosted server has no OneDrive: upload the files in **Settings → Tigapo customers** (QA or R&D export them from the Tigapo DB). Uploaded files are kept in the database, so every RECON on it uses them; the newest set (folder or upload) wins.
 
 ## Without the launcher
 

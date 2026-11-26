@@ -5,6 +5,7 @@ import qualifyRouter from "./qualify";
 import crmRouter from "./crm";
 import mapsRouter from "./maps";
 import configRouter from "./config";
+import tigapoRouter from "./tigapo";
 
 const router: IRouter = Router();
 
@@ -14,5 +15,6 @@ router.use(qualifyRouter);
 router.use(crmRouter);
 router.use(mapsRouter);
 router.use(configRouter);
+router.use(tigapoRouter);
 
 export default router;
