@@ -494,6 +494,7 @@ function splitSaturatedCell(
       matchPlaces: undefined,
       newMatches: undefined,
       durationMs: undefined,
+      endedAt: undefined,
       phasesMs: undefined,
       limitedView: undefined,
       splitSkipped: undefined,
@@ -838,7 +839,8 @@ async function runMapsJob(jobId: string): Promise<void> {
         const isMatch = (lead: MapsLead) => !!terms && relevanceOf(lead, terms) === "match";
         const matchPlaces = inBounds.filter(isMatch).length;
         const newMatches = (jobNow?.results ?? []).filter((l) => discoveredIds.has(l.id) && isMatch(l)).length;
-        updateCell(jobId, i, { status: "done", leadsFound: inBounds.length, rawPlaces: leads.length, viewPlaces, matchPlaces, newMatches, pageCutRetried: cellData.pageCutRetried || undefined, newLeads: newInCell + insertedIds.length, limitedView, durationMs: Date.now() - cellStartedAt, phasesMs: lastPhaseTimings(page) ?? undefined });
+        const cellEndedAt = Date.now();
+        updateCell(jobId, i, { status: "done", leadsFound: inBounds.length, rawPlaces: leads.length, viewPlaces, matchPlaces, newMatches, pageCutRetried: cellData.pageCutRetried || undefined, newLeads: newInCell + insertedIds.length, limitedView, durationMs: cellEndedAt - cellStartedAt, endedAt: cellEndedAt, phasesMs: lastPhaseTimings(page) ?? undefined });
         logger.info(
           {
             jobId,

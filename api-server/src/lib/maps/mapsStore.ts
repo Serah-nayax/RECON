@@ -333,6 +333,49 @@ export function termYield(job: MapsJob, isShown: (lead: MapsLead) => boolean): T
     .sort((a, b) => b.minutes - a.minutes);
 }
 
+/**
+ * Two moments of work closer than this count as one stretch (browser start-up, area grid,
+ * Google categories learned between cells). A pause or a restart is longer.
+ */
+const ACTIVE_GAP_MS = 5 * 60_000;
+/**
+ * Pages assumed at once for cells finished before endedAt existed: 4 on most PCs then. Checked on
+ * searches never paused (Las Vegas 0.23 h → 0.22 h, Sonoma 0.28 h → 0.22 h).
+ */
+const OLD_PAGES = 4;
+
+/**
+ * Time the search really ran, pauses and restarts left out: the union of the cells' run times
+ * (several cells run at once), from the search's start. "From start to end" showed Finland at
+ * 24 h after 15 pauses. Cells finished before endedAt existed (Nov 26, 2026) only have their
+ * duration: their time is estimated (sum over OLD_PAGES). Never more than start to end.
+ */
+export function activeSearchTime(job: MapsJob): { ms: number; estimated: boolean } | null {
+  const createdAt = new Date(job.createdAt).getTime();
+  const wallMs = new Date(job.updatedAt).getTime() - createdAt;
+  const intervals: [number, number][] = [[createdAt, createdAt]];
+  let untimedMs = 0;
+  for (const c of job.cells) {
+    if (!c.durationMs) continue;
+    if (c.endedAt) intervals.push([c.endedAt - c.durationMs, c.endedAt]);
+    else untimedMs += c.durationMs;
+  }
+  intervals.sort((a, b) => a[0] - b[0]);
+  let ms = 0;
+  let [start, end] = intervals[0];
+  for (const [s, e] of intervals.slice(1)) {
+    if (s - end <= ACTIVE_GAP_MS) {
+      end = Math.max(end, e);
+      continue;
+    }
+    ms += end - start;
+    [start, end] = [s, e];
+  }
+  ms += end - start + untimedMs / OLD_PAGES;
+  ms = Math.min(ms, wallMs);
+  return ms > 0 ? { ms: Math.round(ms), estimated: untimedMs > 0 } : null;
+}
+
 export function updateCell(jobId: string, cellIndex: number, updates: Partial<GridCell>): void {
   const job = store.get(jobId);
   if (!job) return;

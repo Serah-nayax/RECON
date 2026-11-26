@@ -72,18 +72,18 @@ function searchSteps(job: MapsJob) {
 }
 
 /**
- * How long a finished search took: from its start to its last update (the moment it ended).
- * A search paused then resumed also counts the time it stayed paused.
+ * How long a finished search really ran, pauses left out (activeTime, from the server).
+ * "≈" for searches run before Nov 26, 2026: their cells have no end time, so it is estimated.
  */
-function searchDuration(job: { createdAt: string; updatedAt: string; status: string }): string | null {
-  if (job.status !== "done") return null;
-  const secs = Math.round((new Date(job.updatedAt).getTime() - new Date(job.createdAt).getTime()) / 1000);
+function searchDuration(job: Pick<MapsJob, "status" | "activeTime">): string | null {
+  if (job.status !== "done" || !job.activeTime) return null;
+  const secs = Math.round(job.activeTime.ms / 1000);
   if (!(secs > 0)) return null;
   const h = Math.floor(secs / 3600);
   const m = Math.floor((secs % 3600) / 60);
   const s = secs % 60;
-  if (h > 0) return `${h} h ${m} min`;
-  return m > 0 ? `${m} min ${s} s` : `${s} s`;
+  const text = h > 0 ? `${h} h ${m} min` : m > 0 ? `${m} min ${s} s` : `${s} s`;
+  return job.activeTime.estimated ? `≈ ${text}` : text;
 }
 
 function estimateTimeLeft(job: MapsJob, remaining: number, inStep2: boolean): string {

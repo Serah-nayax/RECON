@@ -136,6 +136,8 @@ export interface MapsJob {
   error: string | null;
   createdAt: string;
   updatedAt: string;
+  /** Time the search really ran, pauses left out (estimated for searches run before Nov 26, 2026). */
+  activeTime?: { ms: number; estimated: boolean } | null;
   /** Per search term: auto = added by RECON (synonym), not typed by the user. Job detail only. */
   termYield?: { term: string; auto: boolean }[];
 }

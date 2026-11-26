@@ -28,6 +28,8 @@ export interface GridCell {
   newMatches?: number;
   /** Time spent scraping this cell, kept with the job to see where a search's time goes. */
   durationMs?: number;
+  /** When this cell finished (epoch ms): with durationMs, gives the time the search really ran, pauses left out. */
+  endedAt?: number;
   /** Where that time went (navigation, feed, scroll, replay…), to tune speed from real runs. */
   phasesMs?: Record<string, number>;
   error?: string;

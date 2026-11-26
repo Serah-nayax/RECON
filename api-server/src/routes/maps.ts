@@ -11,6 +11,7 @@ import {
   pauseMapsJob,
   deleteMapsJob,
   termYield,
+  activeSearchTime,
   type MapsJob,
 } from "../lib/maps/mapsStore.js";
 import { generateSmartGrid, generateGridFromBbox, type AreaInput, type GridCell, type MapsScope } from "../lib/maps/geoGrid.js";
@@ -235,7 +236,7 @@ function shownLeadCount(job: MapsJob): number {
 router.get("/maps", (_req, res) => {
   const jobs = listMapsJobs().map((job) => {
     const { results: _r, cells: _c, ...rest } = job;
-    return { ...rest, shownLeads: shownLeadCount(job) };
+    return { ...rest, shownLeads: shownLeadCount(job), activeTime: activeSearchTime(job) };
   });
   res.json({ jobs });
 });
@@ -251,7 +252,7 @@ router.get("/maps/:jobId", (req, res) => {
   const tigapo = findTigapoLocations(leads);
   const results = leads.map((lead, i) => ({ ...lead, tigapo: tigapo[i] }));
   const shownIds = new Set(results.filter((lead) => lead.relevance !== "offTopic").map((lead) => lead.id));
-  res.json({ ...job, results, termYield: termYield(job, (lead) => shownIds.has(lead.id)) });
+  res.json({ ...job, results, activeTime: activeSearchTime(job), termYield:termYield(job, (lead) => shownIds.has(lead.id)) });
 });
 
 router.post("/maps/:jobId/pause", (req, res) => {

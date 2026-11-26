@@ -46,8 +46,11 @@ COPY --from=build /src/api-server/dist ./dist
 COPY --from=build /src/api-server/data ./data
 COPY --from=build /src/dashboard/dist/public /app/dashboard/dist/public
 
-# Chromium for the Google Maps search (Playwright), with the system libraries it needs
+# Chromium for the Google Maps search (Playwright), with the system libraries it needs.
+# procps gives "ps": Crawlee reads the memory used with it on Linux, and the slim image has none
+# (Sydney FEC failed at 548/809 cells with "spawn ps ENOENT", Nov 26, 2026).
 RUN ./node_modules/.bin/playwright install --with-deps chromium \
+    && apt-get install -y --no-install-recommends procps \
     && rm -rf /var/lib/apt/lists/*
 
 # Writable folders for the scoring model cache and the local row cache; the app runs as "node"
