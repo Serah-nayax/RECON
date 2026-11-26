@@ -47,7 +47,9 @@ export function isSearchableExpansion(term: string, category: string): boolean {
  * workshops: France laser tag, 6 engravers counted as matches). A term that names one itself keeps it.
  */
 const BLOCKED_CATEGORY =
-  /laser cutting|engrav|welder|dermatolog|hair removal|electrolysis|tattoo|medical|doctor|physician|general practitioner|clini[cqk]|dental|dentist|optic|pharmac|facial spa|\bspa\b|print|copy shop|manufacturer|equipment rental|beauty|cosmetic|skin|surg|tanning|massage|\bnails?\b|esthet|epilat/i;
+  /laser cutting|engrav|welder|dermatolog|hair removal|electrolysis|tattoo|medical|doctor|physician|general practitioner|clini[cqk]|dental|dentist|optic|pharmac|facial spa|\bspa\b|print|copy shop|manufacturer|equipment rental|beauty|cosmetic|skin|surg|tanning|massage|\bnails?\b|esthet|epilat|lawn bowl/i;
+// "lawn bowl": Melbourne "bowling alley" learned "lawn bowls club" (outdoor bowls for clubs, not a
+// bowling alley): 26 extra cells and 104 bowls clubs listed as matches.
 
 const splitCategories = (category?: string | null) =>
   (category ?? "").split(",").map((c) => c.trim().toLowerCase()).filter(Boolean);
