@@ -249,8 +249,13 @@ export function getIcp(): IcpConfig {
 export const ALL_PROFILES = "All profiles";
 const ALL_PROFILES_KEY = "qualify_all_profiles";
 
+/** Profiles the AI can pick in "all profiles" mode: an empty one (just created, not filled in) is left out. */
+function routableIcps(): IcpConfig[] {
+  return listIcps().filter((i) => i.isActive || i.description.trim() || i.systemPrompt.trim());
+}
+
 export function qualifyAllProfiles(): boolean {
-  return getConfig(ALL_PROFILES_KEY) === "1" && store.size > 1;
+  return getConfig(ALL_PROFILES_KEY) === "1" && routableIcps().length > 1;
 }
 
 export async function setQualifyAllProfiles(on: boolean): Promise<void> {
@@ -265,7 +270,10 @@ export function qualifyIcpLabel(): string {
 
 /** The ICPs a batch is scored with: every profile in "all profiles" mode, else the active one. */
 export function icpsForBatch(icpSnapshot: string): IcpConfig | IcpConfig[] {
-  if (icpSnapshot === ALL_PROFILES && store.size > 1) return listIcps();
+  if (icpSnapshot === ALL_PROFILES) {
+    const icps = routableIcps();
+    if (icps.length > 1) return icps;
+  }
   return getIcp();
 }
 
