@@ -70,7 +70,14 @@ async function start() {
 
     logger.info({ port, host }, "Server listening");
     resumeInterruptedMapsJobs();
-    for (const batchId of takeInterruptedBatchIds()) {
+    const interruptedBatches = takeInterruptedBatchIds();
+    // A local server shares the database with the hosted one: a running batch may be the hosted
+    // server's, still running there. Resumed here too, its leads would be scored (and paid) twice.
+    if (process.env.RECON_LOCAL === "1") {
+      if (interruptedBatches.length) logger.info({ batchIds: interruptedBatches }, "Local server: running qualifications not resumed (they may run on the hosted server)");
+      interruptedBatches.length = 0;
+    }
+    for (const batchId of interruptedBatches) {
       logger.info({ batchId }, "Resuming interrupted qualify batch");
       void runQualifyBatch(batchId);
     }

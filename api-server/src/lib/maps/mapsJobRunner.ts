@@ -142,6 +142,14 @@ export function startMapsJob(jobId: string): void {
 
 /** Resume searches that were interrupted by a server restart (instead of leaving them "paused"). */
 export function resumeInterruptedMapsJobs(): void {
+  // A local server shares the database with the hosted one: a "running" search may be the hosted
+  // server's, still running there. Resumed here too, it ran twice (Melbourne, 2026-11-26), so a
+  // local server leaves them paused: the team resumes its own by hand.
+  if (process.env.RECON_LOCAL === "1") {
+    const ids = takeInterruptedJobIds();
+    if (ids.length) logger.info({ jobIds: ids }, "Local server: running searches left paused (they may run on the hosted server)");
+    return;
+  }
   for (const jobId of takeInterruptedJobIds()) {
     logger.info({ jobId }, "Resuming Maps job interrupted by restart");
     updateMapsJob(jobId, { status: "running", error: null });
