@@ -464,6 +464,20 @@ export function IcpSettings() {
     onError: (err: Error) => toast({ title: "Failed", description: err.message, variant: "destructive" }),
   });
 
+  const allProfilesMutation = useMutation({
+    mutationFn: icpApi.setAllProfiles,
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ["icps"] });
+      toast({
+        title: res.allProfiles ? "All profiles" : "Active profile only",
+        description: res.allProfiles
+          ? "Each lead is matched to its profile, then scored with it."
+          : "Leads are scored with the active profile.",
+      });
+    },
+    onError: (err: Error) => toast({ title: "Failed", description: err.message, variant: "destructive" }),
+  });
+
   const deleteMutation = useMutation({
     mutationFn: icpApi.delete,
     onSuccess: () => {
@@ -516,6 +530,38 @@ export function IcpSettings() {
           </Button>
         </>}
       />
+
+      {icps.length > 1 && (
+        <Card className="border-border">
+          <CardContent className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-medium">Qualify with</p>
+              <p className="text-xs text-muted-foreground">
+                {data?.allProfiles
+                  ? `All ${icps.length} profiles: the AI matches each lead to its profile, then scores it with that profile. One search and one qualification find every kind of prospect.`
+                  : `The active profile only (${active?.name ?? "none"}). Leads of another profile score low.`}
+              </p>
+            </div>
+            <div className="flex shrink-0 rounded-lg border border-border p-0.5 font-mono text-xs">
+              {[
+                { on: false, label: "Active profile" },
+                { on: true, label: "All profiles" },
+              ].map((opt) => (
+                <button
+                  key={opt.label}
+                  disabled={allProfilesMutation.isPending}
+                  onClick={() => !!data?.allProfiles !== opt.on && allProfilesMutation.mutate(opt.on)}
+                  className={`px-3 py-1.5 rounded-md transition-colors ${
+                    !!data?.allProfiles === opt.on ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {showNewForm && (
         <Card className="border-primary/40 bg-primary/5">

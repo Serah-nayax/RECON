@@ -76,6 +76,7 @@ const COLS: ColDef[] = [
   { key: "score",            header: "ICP Score (0–100)",   width: 14 },
   { key: "scoreBand",        header: "Band",                width: 14 },
   { key: "verdict",          header: "Verdict",             width: 14 },
+  { key: "profile",          header: "Profile",             width: 22 },
   { key: "icpNotes",         header: "Analyst Notes",       width: 52, wrap: true },
   // ── Group 3: SIGNALS & PAIN POINTS ─────────────────────────────────
   { key: "keySignals",       header: "Signals Found",       width: 40, wrap: true },
@@ -108,11 +109,11 @@ const COLS: ColDef[] = [
 // ── Column groups: [label, startCol (1-indexed), endCol, palette] ─────────────
 const GROUPS: { label: string; start: number; end: number; palette: typeof C.g1 }[] = [
   { label: "LEAD IDENTITY",         start:  1, end:  6, palette: C.g1 },
-  { label: "QUALIFICATION",         start:  7, end: 10, palette: C.g2 },
-  { label: "SIGNALS & PAIN POINTS", start: 11, end: 13, palette: C.g3 },
-  { label: "OUTREACH INTEL",        start: 14, end: 17, palette: C.g4 },
-  { label: "VENUE PROFILE",         start: 18, end: 25, palette: C.g5 },
-  { label: "METADATA",              start: 26, end: 32, palette: C.g6 },
+  { label: "QUALIFICATION",         start:  7, end: 11, palette: C.g2 },
+  { label: "SIGNALS & PAIN POINTS", start: 12, end: 14, palette: C.g3 },
+  { label: "OUTREACH INTEL",        start: 15, end: 18, palette: C.g4 },
+  { label: "VENUE PROFILE",         start: 19, end: 26, palette: C.g5 },
+  { label: "METADATA",              start: 27, end: 33, palette: C.g6 },
 ];
 
 function colLetter(n: number): string {
@@ -133,6 +134,10 @@ export async function exportXlsx(batch: QualifyBatch) {
     const vo = (VERDICT_ORDER[a.verdict ?? ""] ?? 3) - (VERDICT_ORDER[b.verdict ?? ""] ?? 3);
     return vo !== 0 ? vo : (b.score ?? -1) - (a.score ?? -1);
   });
+
+  // "All profiles" batches: each lead has its own profile; otherwise the batch's ICP.
+  const batchIcp = (batch.icpSnapshot ?? "").split("\n")[0]?.trim() ?? "";
+  const batchProfile = batchIcp === "All profiles" ? "" : batchIcp;
 
   // ── Sheet 1: Leads ──────────────────────────────────────────────────────────
   const ws = wb.addWorksheet("Leads", {
@@ -201,6 +206,7 @@ export async function exportXlsx(batch: QualifyBatch) {
       score:            lead.score             ?? "",
       scoreBand:        scoreBand(lead.score),
       verdict:          lead.verdict           ?? (lead.status === "failed" ? "FAILED" : "—"),
+      profile:          (lead.profile ?? batchProfile).replace(/^(Nayax \/ )?Tigapo — /, ""),
       icpNotes:         lead.icpExplanation    ?? "",
       keySignals:       lead.keySignals.join("\n• ").replace(/^/, lead.keySignals.length ? "• " : ""),
       missingSignals:   lead.missingSignals.join("\n• ").replace(/^/, lead.missingSignals.length ? "• " : ""),

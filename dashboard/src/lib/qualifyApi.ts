@@ -141,6 +141,8 @@ export interface LeadResult {
   status: "pending" | "crawling" | "scoring" | "done" | "failed";
   score: number | null;
   verdict: "QUALIFY" | "BORDERLINE" | "DISQUALIFY" | null;
+  /** The profile the lead was matched to, in an "All profiles" batch. */
+  profile?: string | null;
   icpExplanation: string | null;
   keySignals: string[];
   missingSignals: string[];
@@ -210,7 +212,10 @@ export interface QualifyBatch {
 }
 
 export const icpApi = {
-  list: () => apiFetch<{ icps: IcpConfig[]; active: IcpConfig }>("/api/icp"),
+  list: () => apiFetch<{ icps: IcpConfig[]; active: IcpConfig; allProfiles?: boolean }>("/api/icp"),
+  /** "All profiles": each lead is matched to its profile, then scored with it. */
+  setAllProfiles: (on: boolean) =>
+    apiFetch<{ allProfiles: boolean }>("/api/icp/all-profiles", { method: "POST", body: JSON.stringify({ on }) }),
   getActive: () => apiFetch<IcpConfig>("/api/icp/active"),
   getById: (id: string) => apiFetch<IcpConfig>(`/api/icp/${id}`),
   create: (data: Omit<IcpConfig, "id" | "isActive" | "createdAt" | "updatedAt">) =>

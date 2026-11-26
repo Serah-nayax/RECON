@@ -1066,7 +1066,14 @@ function LeadRow({
           {lead.input.city && <span>{lead.input.city}{lead.input.country ? `, ${lead.input.country}` : ""}</span>}
         </td>
         <td className="py-3 px-4"><ScoreBadge score={lead.score} verdict={lead.verdict} /></td>
-        <td className="py-3 px-4"><VerdictBadge verdict={shownVerdict(lead)} /></td>
+        <td className="py-3 px-4">
+          <VerdictBadge verdict={shownVerdict(lead)} />
+          {lead.profile && (
+            <span className="block mt-1 text-[11px] font-mono text-muted-foreground" title="Profile picked by the AI">
+              {lead.profile.replace(/^(Nayax \/ )?Tigapo — /, "")}
+            </span>
+          )}
+        </td>
         <td className="py-3 px-4 text-xs text-muted-foreground max-w-[240px]">
           <p className="line-clamp-2">{lead.icpExplanation || (lead.error ? `Error: ${lead.error}` : "Processing...")}</p>
         </td>

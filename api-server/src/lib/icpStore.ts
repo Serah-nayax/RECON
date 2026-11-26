@@ -1,6 +1,7 @@
 import { db, icpConfig } from "@workspace/db";
 import { eq, desc, sql } from "drizzle-orm";
 import { randomUUID } from "crypto";
+import { deleteConfig, getConfig, setConfig } from "./configStore.js";
 import { logger } from "./logger.js";
 
 export interface IcpConfig {
@@ -237,6 +238,35 @@ export function getIcp(): IcpConfig {
   // Should never happen after init, but return a default just in case
   const now = new Date().toISOString();
   return { ...DEFAULT_ICP_CORE, id: "fallback", isActive: true, createdAt: now, updatedAt: now };
+}
+
+/**
+ * "All profiles" qualification: each lead is first matched to the profile it belongs to, then
+ * scored with that profile. One Maps search and one qualification give every kind of prospect
+ * (FEC, operators, street route, barcades) instead of one run per profile (Nov 26, 2026).
+ * Saved in platform_config; the batch keeps ALL_PROFILES as its ICP, so a resumed batch keeps the mode.
+ */
+export const ALL_PROFILES = "All profiles";
+const ALL_PROFILES_KEY = "qualify_all_profiles";
+
+export function qualifyAllProfiles(): boolean {
+  return getConfig(ALL_PROFILES_KEY) === "1" && store.size > 1;
+}
+
+export async function setQualifyAllProfiles(on: boolean): Promise<void> {
+  if (on) await setConfig(ALL_PROFILES_KEY, "1", "Qualify with all profiles", "qualify");
+  else await deleteConfig(ALL_PROFILES_KEY);
+}
+
+/** What a new qualify batch is scored with: the active ICP's name, or ALL_PROFILES. */
+export function qualifyIcpLabel(): string {
+  return qualifyAllProfiles() ? ALL_PROFILES : getIcp().name;
+}
+
+/** The ICPs a batch is scored with: every profile in "all profiles" mode, else the active one. */
+export function icpsForBatch(icpSnapshot: string): IcpConfig | IcpConfig[] {
+  if (icpSnapshot === ALL_PROFILES && store.size > 1) return listIcps();
+  return getIcp();
 }
 
 export function listIcps(): IcpConfig[] {

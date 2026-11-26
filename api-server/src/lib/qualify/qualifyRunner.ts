@@ -1,5 +1,5 @@
 import { getBatch, isBatchCancelled, onBatchCancelled, updateBatch, updateLead } from "./qualifyStore.js";
-import { getIcp } from "../icpStore.js";
+import { icpsForBatch } from "../icpStore.js";
 import { aiUsageOfError, qualifyLead, SiteUnreadError } from "./qualifyLead.js";
 import { logger } from "../logger.js";
 import { isClaudeConfigured } from "./claudeClient.js";
@@ -59,9 +59,9 @@ export async function runQualifyBatch(batchId: string): Promise<void> {
   const batch = getBatch(batchId);
   if (!batch) return;
 
-  const icp = getIcp();
+  const icp = icpsForBatch(batch.icpSnapshot);
 
-  logger.info({ batchId, totalLeads: batch.leads.length }, "Starting qualify batch");
+  logger.info({ batchId, totalLeads: batch.leads.length, allProfiles: Array.isArray(icp) }, "Starting qualify batch");
 
   // Skip finished leads so a batch resumed after a restart only does what's left.
   const firstRound = batch.leads.filter((l) => l.status !== "done" && l.status !== "failed");
@@ -104,7 +104,7 @@ function waitUnlessCancelled(batchId: string, ms: number): Promise<void> {
 /** Qualifies the leads; returns those put aside because their website could not be read. */
 async function runRound(
   batchId: string,
-  icp: ReturnType<typeof getIcp>,
+  icp: ReturnType<typeof icpsForBatch>,
   leads: Array<{ leadId: string; input: Parameters<typeof qualifyLead>[0] }>,
   deferIfSiteUnread: boolean,
 ): Promise<typeof leads> {
@@ -146,6 +146,7 @@ async function runRound(
                 status: "done",
                 score: result.score,
                 verdict: result.verdict,
+                profile: result.profile ?? null,
                 icpExplanation: result.icpExplanation,
                 keySignals: result.keySignals,
                 missingSignals: result.missingSignals,

@@ -4,7 +4,7 @@
 import { listBatches, type LeadResult, type QualifyBatch } from "./qualifyStore.js";
 import { summarizeByMonth, summarizeUsage, type MonthUsage, type UsageSummary } from "./aiUsage.js";
 import { findTigapoLocations } from "../tigapoLocations.js";
-import { listIcps } from "../icpStore.js";
+import { ALL_PROFILES, listIcps } from "../icpStore.js";
 
 export type VenueStatus = "CLIENT" | "QUALIFY" | "BORDERLINE" | "DISQUALIFY" | "FAILED" | "PENDING";
 
@@ -175,11 +175,13 @@ function buildVenues(): { venues: OverviewVenue[]; attempts: number } {
   const toCurrentIcp = currentIcpResolver();
   let attempts = 0;
   for (const batch of listBatches()) {
-    const icp = toCurrentIcp(icpName(batch));
+    const batchIcp = icpName(batch) === ALL_PROFILES ? ALL_PROFILES : toCurrentIcp(icpName(batch));
     for (const lead of batch.leads) {
       attempts++;
       const key = venueKey(lead.input.name, lead.input.city, lead.input.url);
       const list = byKey.get(key) ?? [];
+      // "All profiles" batches: each lead has its own profile.
+      const icp = lead.profile ? toCurrentIcp(lead.profile.replace(ICP_PREFIX, "")) : batchIcp;
       list.push({ lead, batch, icp, at: lead.completedAt ?? lead.startedAt ?? batch.createdAt });
       byKey.set(key, list);
     }

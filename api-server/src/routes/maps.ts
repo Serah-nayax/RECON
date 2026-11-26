@@ -18,8 +18,9 @@ import { generateSmartGrid, generateGridFromBbox, type AreaInput, type GridCell,
 import { resolveArea, suggestOsmAreas } from "../lib/maps/areas.js";
 import { suggestPlaces } from "../lib/maps/gazetteer.js";
 import { ALL_FIELDS, type MapsField, type MapsLead } from "../lib/maps/googleMapsCrawler.js";
-import { getIcp } from "../lib/icpStore.js";
-import { createBatch } from "../lib/qualify/qualifyStore.js";
+import { qualifyIcpLabel } from "../lib/icpStore.js";
+import { createBatch, listBatches } from "../lib/qualify/qualifyStore.js";
+import { canonicalizeLeadUrl } from "../lib/qualify/leadIdentity.js";
 import { runQualifyBatch } from "../lib/qualify/qualifyRunner.js";
 import { localiseTerms, termSynonyms } from "../lib/maps/translateTerms.js";
 import { type PlaceRelevance } from "../lib/maps/searchProfile.js";
@@ -264,6 +265,22 @@ router.post("/maps/:jobId/pause", (req, res) => {
   res.json({ ok: true });
 });
 
+/** Keys that identify a lead: its website (canonical) and its name + city. Two leads sharing one are the same venue. */
+function leadKeys(input: { name: string; url?: string; city?: string }): string[] {
+  const city = String(input.city ?? "").trim().toLowerCase();
+  const keys = [`n:${input.name.trim().toLowerCase()}|${city}`];
+  const url = String(input.url ?? "").trim();
+  if (url) keys.push(`u:${canonicalizeLeadUrl(url)}|${city}`);
+  return keys;
+}
+
+/** Keys of every lead already in a qualification batch, whatever started it (FEC, CSV, Maps, RECON). */
+function qualifiedIdentities(): Set<string> {
+  const keys = new Set<string>();
+  for (const batch of listBatches()) for (const l of batch.leads) for (const k of leadKeys(l.input)) keys.add(k);
+  return keys;
+}
+
 /** What the qualifier gets for a Maps place: its website when it has one, and what Google Maps says of it. */
 function toQualifyInput(lead: MapsLead) {
   const notes = [
@@ -298,17 +315,20 @@ router.post("/maps/:jobId/qualify-all", (req, res) => {
 
   const body = (req.body ?? {}) as { leadIds?: unknown };
   const wanted = Array.isArray(body.leadIds) ? new Set(body.leadIds.map(String)) : null;
-  const eligibleLeads = withRelevance(job)
+  // Places already qualified in an earlier batch (any source) are not paid for again.
+  const alreadyQualified = qualifiedIdentities();
+  const candidates = withRelevance(job)
     .filter((lead) => lead.name && (wanted ? wanted.has(lead.id) : lead.relevance !== "offTopic"))
     .sort((a, b) => RELEVANCE_RANK[a.relevance] - RELEVANCE_RANK[b.relevance]);
+  const eligibleLeads = candidates.filter((lead) => !leadKeys(toQualifyInput(lead)).some((k) => alreadyQualified.has(k)));
+  const skipped = candidates.length - eligibleLeads.length;
 
   if (eligibleLeads.length === 0) {
-    res.status(409).json({ error: "No places to qualify" });
+    res.status(409).json({ error: skipped ? "Every place was already qualified in an earlier batch" : "No places to qualify", skipped });
     return;
   }
 
-  const icp = getIcp();
-  const batch = createBatch(eligibleLeads.map(toQualifyInput), icp.name);
+  const batch = createBatch(eligibleLeads.map(toQualifyInput), qualifyIcpLabel());
 
   setImmediate(() => {
     runQualifyBatch(batch.batchId);
@@ -318,7 +338,8 @@ router.post("/maps/:jobId/qualify-all", (req, res) => {
     ok: true,
     batchId: batch.batchId,
     count: eligibleLeads.length,
-    message: `Qualify batch started for ${eligibleLeads.length} lead(s)`,
+    skipped,
+    message: `Qualify batch started for ${eligibleLeads.length} lead(s)${skipped ? `, ${skipped} already qualified in an earlier batch skipped` : ""}`,
   });
 });
 

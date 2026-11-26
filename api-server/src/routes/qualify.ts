@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { apiKeyMiddleware } from "../lib/apiKeyMiddleware.js";
 import { createBatch, getBatch, listBatches, cancelBatch } from "../lib/qualify/qualifyStore.js";
 import { runQualifyBatch } from "../lib/qualify/qualifyRunner.js";
-import { getIcp } from "../lib/icpStore.js";
+import { qualifyIcpLabel } from "../lib/icpStore.js";
 import { logger } from "../lib/logger.js";
 import type { LeadInput } from "../lib/qualify/qualifyStore.js";
 import { canonicalizeLeadUrl } from "../lib/qualify/leadIdentity.js";
@@ -97,8 +97,7 @@ router.post("/qualify", (req, res) => {
     return;
   }
 
-  const icp = getIcp();
-  const batch = createBatch(leads, icp.name);
+  const batch = createBatch(leads, qualifyIcpLabel());
 
   setImmediate(() => {
     runQualifyBatch(batch.batchId);
@@ -201,8 +200,7 @@ router.post("/qualify/:batchId/retry", (req, res) => {
     return;
   }
 
-  const icp = getIcp();
-  const newBatch = createBatch(incomplete, icp.name);
+  const newBatch = createBatch(incomplete, qualifyIcpLabel());
 
   setImmediate(() => {
     runQualifyBatch(newBatch.batchId);

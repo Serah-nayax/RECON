@@ -135,6 +135,8 @@ export interface LeadResult {
   status: LeadStatus;
   score: number | null;
   verdict: "QUALIFY" | "BORDERLINE" | "DISQUALIFY" | null;
+  /** The profile (ICP name) the lead was scored with, in an "All profiles" batch. */
+  profile?: string | null;
   icpExplanation: string | null;
   keySignals: string[];
   missingSignals: string[];
