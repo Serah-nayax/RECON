@@ -223,7 +223,6 @@ function IcpEditor({
             </div>
             <div className="space-y-1.5">
               <label className="text-sm font-medium">Description</label>
-              <p className="text-xs text-muted-foreground">Who we sell to. Given to the AI to score leads, and to pick each lead's profile in "All profiles" mode.</p>
               <Textarea
                 value={form.description}
                 onChange={(e) => setForm({ ...form, description: e.target.value })}
@@ -233,7 +232,6 @@ function IcpEditor({
             </div>
             <div className="space-y-1.5">
               <label className="text-sm font-medium">Maps search terms</label>
-              <p className="text-xs text-muted-foreground">Suggested on the Maps Search page when this profile is active. Type a term and press Enter.</p>
               <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-muted bg-background/50 px-2 py-2">
                 {form.searchTerms.map((term) => (
                   <span key={term} className="inline-flex items-center gap-1 rounded bg-primary/15 border border-primary/30 px-2 py-0.5 text-xs font-mono text-primary">
@@ -328,7 +326,7 @@ function IcpEditor({
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Score Bands</CardTitle>
-            <CardDescription>Define what each score range means for your qualification process.</CardDescription>
+            <CardDescription>What each score range means.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             {form.scoreBands.map((band, i) => (
@@ -463,9 +461,7 @@ export function IcpSettings() {
       queryClient.invalidateQueries({ queryKey: ["icps"] });
       toast({
         title: res.allProfiles ? "All profiles" : "Active profile only",
-        description: res.allProfiles
-          ? "Each lead is matched to its profile, then scored with it."
-          : "Leads are scored with the active profile.",
+        description: res.allProfiles ? "Each lead gets its own profile." : "Leads are scored with the active profile.",
       });
     },
     onError: (err: Error) => toast({ title: "Failed", description: err.message, variant: "destructive" }),
@@ -515,56 +511,35 @@ export function IcpSettings() {
         icon={BookOpen}
         step={1}
         title="ICP Library"
-        description="Who we are looking for. Choose how leads are scored, then open a profile to see or edit it."
+        description="Who we are looking for."
       />
 
       {icps.length > 1 && (
-        <Card className="border-border">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">How leads are scored</CardTitle>
-            <p className="text-xs text-muted-foreground">Applies to the next qualifications (Qualify page and Maps "Qualify").</p>
-          </CardHeader>
-          <CardContent className="grid sm:grid-cols-2 gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-sm text-muted-foreground">Score leads with</span>
+          <div className="inline-flex rounded-lg border bg-muted/30 p-1">
             {[
-              {
-                on: false,
-                title: "One profile",
-                text: `Every lead is scored for ${(active?.name ?? "the active profile").replace(/^(Nayax \/ )?Tigapo — /, "")} only. A good prospect of another kind (a barcade, an operator) gets a low score. Change the profile with "Set active" below.`,
-              },
-              {
-                on: true,
-                title: `All ${icps.length} profiles`,
-                text: "For each lead the AI first picks the profile it fits, then scores it for that profile. One search and one qualification find every kind of prospect; the profile is shown with each result. One more short AI step per lead.",
-              },
+              { on: false, label: `${shortIcpName(active?.name ?? "Active profile")} only`, tip: "Every lead is scored for the active profile" },
+              { on: true, label: `All ${icps.length} profiles`, tip: "The AI picks each lead's profile, then scores it" },
             ].map((opt) => {
               const selected = !!data?.allProfiles === opt.on;
               return (
                 <button
-                  key={opt.title}
+                  key={String(opt.on)}
+                  title={opt.tip}
                   disabled={allProfilesMutation.isPending}
                   onClick={() => !selected && allProfilesMutation.mutate(opt.on)}
-                  className={`text-left rounded-lg border p-3 transition-colors ${
-                    selected ? "border-primary bg-primary/10" : "border-border hover:border-primary/50 hover:bg-muted/30"
+                  className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+                    selected ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-semibold">{opt.title}</span>
-                    {selected ? (
-                      <Badge className="bg-primary text-primary-foreground font-mono text-[10px]">
-                        <CheckCircle2 className="h-3 w-3 mr-1" /> In use
-                      </Badge>
-                    ) : allProfilesMutation.isPending ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-                    ) : (
-                      <span className="text-[11px] font-mono text-muted-foreground">Click to use</span>
-                    )}
-                  </div>
-                  <p className="text-xs text-muted-foreground mt-1.5">{opt.text}</p>
+                  {opt.label}
                 </button>
               );
             })}
-          </CardContent>
-        </Card>
+          </div>
+          {allProfilesMutation.isPending && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+        </div>
       )}
 
       {showNewForm && (

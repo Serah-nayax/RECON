@@ -3,21 +3,21 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
   LayoutDashboard, Download, CheckCircle2, AlertTriangle, XCircle, Handshake, CircleSlash, Loader2,
-  ExternalLink, Search, Sparkles, ArrowRight, RefreshCw, Coins, Phone, Globe,
+  ExternalLink, Search, Sparkles, ArrowRight, RefreshCw, Phone, Globe,
 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { overviewApi, type OverviewVenue, type QualifyOverview, type VenueStatus } from "@/lib/qualifyApi";
-import { exportVenuesXlsx, STATUS_LABEL } from "@/lib/exportVenues";
+import { overviewApi, type OverviewVenue, type VenueStatus } from "@/lib/qualifyApi";
+import { exportVenuesXlsx } from "@/lib/exportVenues";
 import { useToast } from "@/hooks/use-toast";
 
 // ── Verdicts: colour + icon + label, always together ────────────────────────
 type Scored = "CLIENT" | "QUALIFY" | "BORDERLINE" | "DISQUALIFY";
 const SCORED: Scored[] = ["CLIENT", "QUALIFY", "BORDERLINE", "DISQUALIFY"];
 const STATUS_META: Record<VenueStatus, { color: string; icon: typeof CheckCircle2; label: string }> = {
-  CLIENT: { color: "var(--viz-client)", icon: Handshake, label: "Already client" },
+  CLIENT: { color: "var(--viz-client)", icon: Handshake, label: "Tigapo client" },
   QUALIFY: { color: "var(--viz-qualify)", icon: CheckCircle2, label: "Qualify" },
   BORDERLINE: { color: "var(--viz-borderline)", icon: AlertTriangle, label: "Borderline" },
   DISQUALIFY: { color: "var(--viz-disqualify)", icon: XCircle, label: "Disqualify" },
@@ -27,7 +27,6 @@ const STATUS_META: Record<VenueStatus, { color: string; icon: typeof CheckCircle
 
 const fmt = (n: number) => n.toLocaleString("en-US");
 const pct = (n: number, total: number) => (total ? Math.round((n / total) * 100) : 0);
-const usd = (n: number) => (n < 1 ? `$${n.toFixed(2)}` : `$${n.toLocaleString("en-US", { maximumFractionDigits: 0 })}`);
 
 function countByStatus(venues: OverviewVenue[]): Record<VenueStatus, number> {
   const c: Record<VenueStatus, number> = { CLIENT: 0, QUALIFY: 0, BORDERLINE: 0, DISQUALIFY: 0, FAILED: 0, PENDING: 0 };
@@ -413,38 +412,12 @@ function Breakdown({
   );
 }
 
-// ── AI cost ───────────────────────────────────────────
-function AiCard({ overview, venues }: { overview: QualifyOverview; venues: OverviewVenue[] }) {
-  const month = new Date().toISOString().slice(0, 7);
-  const thisMonth = overview.cost.months.find((m) => m.month === month);
-  const scoredAll = overview.venues.filter((v) => v.lastAt).length;
-  const perVenue = scoredAll ? overview.cost.total.estimatedCostUsd / scoredAll : 0;
-  return (
-    <Card className="p-5">
-      <h2 className="font-semibold flex items-center gap-2"><Coins className="h-4 w-4 text-primary" /> AI usage</h2>
-      <p className="text-xs text-muted-foreground mt-0.5">Estimates; the Claude Console has the bill</p>
-      <div className="mt-4 grid grid-cols-2 gap-4">
-        <div>
-          <p className="text-xs text-muted-foreground">This month</p>
-          <p className="text-xl font-semibold">{usd(thisMonth?.estimatedCostUsd ?? 0)}</p>
-          <p className="text-[11px] text-muted-foreground">{fmt(thisMonth?.leadsWithAi ?? 0)} leads scored</p>
-        </div>
-        <div>
-          <p className="text-xs text-muted-foreground">Per venue</p>
-          <p className="text-xl font-semibold">{perVenue ? `$${perVenue.toFixed(3)}` : "—"}</p>
-          <p className="text-[11px] text-muted-foreground">{usd(overview.cost.total.estimatedCostUsd)} in total</p>
-        </div>
-      </div>
-    </Card>
-  );
-}
-
 // ── Venue list ───────────────────────────────────────────────────────────────
 type Tab = "fits" | VenueStatus | "all";
 const TABS: { key: Tab; label: string }[] = [
   { key: "fits", label: "Good fits" },
   { key: "BORDERLINE", label: "Borderline" },
-  { key: "CLIENT", label: "Already client" },
+  { key: "CLIENT", label: "Tigapo client" },
   { key: "DISQUALIFY", label: "Disqualify" },
   { key: "FAILED", label: "Not scored" },
   { key: "all", label: "All" },
@@ -504,7 +477,7 @@ function VenueTable({ venues, tab, setTab }: { venues: OverviewVenue[]; tab: Tab
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-semibold">Venues</h2>
-          <p className="text-xs text-muted-foreground mt-0.5">One row per venue, best score first. The download keeps the tab, filters and search.</p>
+          <p className="text-xs text-muted-foreground mt-0.5">Best score first</p>
         </div>
         <div className="flex items-center gap-2">
           <div className="relative">
@@ -638,7 +611,7 @@ export default function Dashboard() {
       <PageHeader
         icon={LayoutDashboard}
         title="Dashboard"
-        description="Every venue qualified so far, counted once: a venue qualified again shows its latest result."
+        description="Every venue we qualified, counted once."
         actions={
           <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
             <RefreshCw className={`h-3.5 w-3.5 ${isFetching ? "animate-spin" : ""}`} /> Refresh
@@ -670,7 +643,7 @@ export default function Dashboard() {
         <>
           <div className="flex flex-wrap items-center gap-4">
             <FilterSelect label="Country" value={country} options={optionsOf(all, byCountry)} onChange={setCountry} />
-            <FilterSelect label="ICP" value={icp} options={optionsOf(all, byIcp)} onChange={setIcp} />
+            <FilterSelect label="Profile" value={icp} options={optionsOf(all, byIcp)} onChange={setIcp} />
             {(country !== "all" || icp !== "all") && (
               <button className="text-xs text-primary hover:underline" onClick={() => { setCountry("all"); setIcp("all"); }}>Clear filters</button>
             )}
@@ -688,7 +661,7 @@ export default function Dashboard() {
                 <p className="text-6xl font-semibold tracking-tight mt-1">{fmt(counts.QUALIFY)}</p>
                 <p className="text-sm text-muted-foreground mt-1">
                   out of <span className="text-foreground font-medium">{fmt(scored)}</span> venues scored
-                  {counts.CLIENT > 0 && <> · {fmt(counts.CLIENT)} already client</>}
+                  {counts.CLIENT > 0 && <> · {fmt(counts.CLIENT)} already Tigapo clients</>}
                 </p>
               </div>
               <div className="min-w-0">
@@ -701,7 +674,7 @@ export default function Dashboard() {
             <StatTile status="QUALIFY" value={counts.QUALIFY} total={scored} active={tab === "fits"} onClick={() => pickTab("fits")} />
             <StatTile status="BORDERLINE" value={counts.BORDERLINE} total={scored} active={tab === "BORDERLINE"} onClick={() => pickTab("BORDERLINE")} />
             <StatTile status="DISQUALIFY" value={counts.DISQUALIFY} total={scored} active={tab === "DISQUALIFY"} onClick={() => pickTab("DISQUALIFY")} />
-            <StatTile status="CLIENT" value={counts.CLIENT} total={scored} active={tab === "CLIENT"} onClick={() => pickTab("CLIENT")} hint="Active Tigapo locations" />
+            <StatTile status="CLIENT" value={counts.CLIENT} total={scored} active={tab === "CLIENT"} onClick={() => pickTab("CLIENT")} hint="Tigapo clients among the venues found" />
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
@@ -709,20 +682,13 @@ export default function Dashboard() {
             <ScoreChart venues={venues} />
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-3">
+          <div className="grid gap-4 lg:grid-cols-2">
             <Breakdown title="By country" subtitle="Click a country to filter the page" venues={venues} groupBy={byCountry} selected={country} onSelect={setCountry} />
-            <Breakdown title="By ICP" subtitle="The profile each venue was scored against" venues={venues} groupBy={byIcp} selected={icp} onSelect={setIcp} always={data.icps} />
-            <div className="space-y-4">
-              <AiCard overview={data} venues={venues} />
-            </div>
+            <Breakdown title="By profile" subtitle="Click a profile to filter the page" venues={venues} groupBy={byIcp} selected={icp} onSelect={setIcp} always={data.icps} />
           </div>
 
           <VenueTable venues={venues} tab={tab} setTab={setTab} />
 
-          <p className="text-xs text-muted-foreground">
-            {fmt(data.attempts)} results in {fmt(data.batches)} qualifications, {fmt(all.length)} different venues.
-            {" "}{STATUS_LABEL.CLIENT}: an active Tigapo location with the same name, whatever the AI verdict.
-          </p>
         </>
       )}
     </div>

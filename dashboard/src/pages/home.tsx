@@ -14,7 +14,7 @@ const STEPS = [
     href: "/icp",
     icon: BookOpen,
     title: "ICP",
-    text: "Choose who you are looking for: pick a profile or write one. It suggests what to search and scores every lead.",
+    text: "Who you are looking for.",
     action: "Choose the ICP",
   },
   {
@@ -22,7 +22,7 @@ const STEPS = [
     href: "/maps",
     icon: Map,
     title: "Maps Search",
-    text: "Pick what to look for and where. RECON lists every place of that kind found on Google Maps.",
+    text: "Every place of a kind, in an area.",
     action: "New search",
   },
   {
@@ -30,7 +30,7 @@ const STEPS = [
     href: "/qualify",
     icon: ListChecks,
     title: "Lead Qualifier",
-    text: "Score the places of a search, or a CSV or Excel list: 0 to 100, a verdict and the reasons. Past qualifications stay on the page, ready to download.",
+    text: "Score each lead from 0 to 100.",
     action: "Qualify leads",
   },
 ];
@@ -53,7 +53,8 @@ function Planet() {
 }
 
 export default function Home() {
-  const { data: icp } = useQuery({ queryKey: ["active-icp"], queryFn: () => icpApi.getActive(), staleTime: 60_000 });
+  const { data: icps } = useQuery({ queryKey: ["icps"], queryFn: icpApi.list, staleTime: 60_000 });
+  const scoringWith = icps ? (icps.allProfiles ? `All ${icps.icps.length} profiles` : icps.active.name.replace(/^(Nayax \/ )?Tigapo — /, "")) : "…";
   const { data: jobs } = useQuery({ queryKey: ["maps-jobs"], queryFn: () => mapsApi.listJobs() });
   const { data: batches } = useQuery({ queryKey: ["qualify-batches"], queryFn: qualifyApi.listBatches });
   // Venues counted once (re-runs and the same place in two batches are not added up).
@@ -96,10 +97,6 @@ export default function Home() {
             Keep the ones that fit.
           </span>
         </h1>
-        <p className="text-sm text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
-          RECON lists the places of a kind in any area from Google Maps, then scores each one against your ideal
-          customer profile.
-        </p>
         </div>
         <Planet />
       </section>
@@ -141,8 +138,8 @@ export default function Home() {
                 <p className="text-sm text-muted-foreground mt-1.5 flex-1 leading-relaxed">{s.text}</p>
                 {s.step === 1 && (
                   <p className="mt-4 rounded-lg border border-violet-400/20 bg-violet-400/5 px-3 py-2 text-xs">
-                    <span className="text-muted-foreground">Active: </span>
-                    <span className="font-medium text-violet-300">{icp?.name ?? "…"}</span>
+                    <span className="text-muted-foreground">Scoring with: </span>
+                    <span className="font-medium text-violet-300">{scoringWith}</span>
                   </p>
                 )}
                 <span className={`mt-5 inline-flex items-center gap-1.5 text-sm font-medium ${style.text}`}>

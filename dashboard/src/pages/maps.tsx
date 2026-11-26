@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { PageHeader } from "@/components/page-header";
 import { useLocation } from "wouter";
@@ -17,7 +17,7 @@ import {
 } from "@/lib/mapsApi";
 import { MapGridPicker } from "@/components/MapGridPicker";
 import { TigapoBadge, tigapoText } from "@/components/TigapoBadge";
-import { QualifyIcpDialog } from "@/components/QualifyIcpDialog";
+import { QualifyIcpDialog, applyIcpChoice } from "@/components/QualifyIcpDialog";
 import { icpApi } from "@/lib/qualifyApi";
 import { icpSearchTerms } from "@/lib/icpTerms";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -401,7 +401,7 @@ function JobProgress({ jobId, onBack }: { jobId: string; onBack: () => void }) {
   const qualifyAllMut = useMutation({
     mutationFn: async ({ icpId, changed }: { icpId: string; changed: boolean }) => {
       if (changed) {
-        await icpApi.activate(icpId);
+        await applyIcpChoice(icpId);
         void queryClient.invalidateQueries({ queryKey: ["active-icp"] });
         void queryClient.invalidateQueries({ queryKey: ["icps"] });
       }
@@ -796,11 +796,13 @@ export function MapsSearch() {
     refetchInterval: 5000,
   });
 
-  const { data: activeIcp } = useQuery({
-    queryKey: ["active-icp"],
-    queryFn: () => icpApi.getActive(),
-    staleTime: 60_000,
-  });
+  const { data: icpList } = useQuery({ queryKey: ["icps"], queryFn: icpApi.list, staleTime: 60_000 });
+  // "All profiles" mode: every profile's terms are suggested.
+  const suggestedTerms = useMemo(() => {
+    if (!icpList) return [];
+    const terms = (icpList.allProfiles ? icpList.icps : [icpList.active]).flatMap((i) => icpSearchTerms(i));
+    return terms.filter((t, k) => terms.findIndex((u) => u.toLowerCase() === t.toLowerCase()) === k);
+  }, [icpList]);
 
   // The ICP's terms are offered, not pre-selected: each term searched adds a full pass over the
   // area (Jerusalem, 7 terms: 17 searches with translations and Google categories), so the team
@@ -1078,10 +1080,10 @@ export function MapsSearch() {
               </div>
 
               {/* ICP suggestions */}
-              {activeIcp && icpSearchTerms(activeIcp).length > 0 && (
+              {suggestedTerms.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                   <span className="text-xs text-muted-foreground">Suggestions:</span>
-                  {icpSearchTerms(activeIcp).map((term) => (
+                  {suggestedTerms.map((term) => (
                     <button
                       key={term}
                       type="button"

@@ -1,13 +1,15 @@
-/** Light is the default; dark is an option, remembered in this browser. */
+/** Dark is the default; light is an option, remembered in this browser. */
 export type Theme = "light" | "dark";
 
-const KEY = "recon-theme";
+// New key: the old one stored "light" for everyone (it was saved at each start), which would keep
+// people on light after dark became the default.
+const KEY = "recon-theme-v2";
 
 export function getTheme(): Theme {
   try {
-    return localStorage.getItem(KEY) === "dark" ? "dark" : "light";
+    return localStorage.getItem(KEY) === "light" ? "light" : "dark";
   } catch {
-    return "light";
+    return "dark";
   }
 }
 

@@ -115,7 +115,7 @@ export function QualificationHistory({ onOpen }: { onOpen: (batchId: string) => 
                       </div>
                       <p className="text-xs text-muted-foreground mt-1 truncate">
                         {format(new Date(batch.createdAt), "MMM d, yyyy · HH:mm")}
-                        <span className="mx-2">·</span>{batch.icpSnapshot}
+                        <span className="mx-2">·</span>{batch.icpSnapshot.replace(/^(Nayax \/ )?Tigapo — /, "")}
                         <span className="mx-2">·</span>{batch.completedCount}/{batch.totalCount} leads
                         {batch.status !== "done" && <span className="ml-2">{pct}%</span>}
                       </p>

@@ -227,8 +227,7 @@ function TigapoCard() {
           )}
         </div>
         <CardDescription>
-          The Tigapo exports used to flag the places that are already customers: Locations.xlsx, the Locations CSV
-          (addresses and GPS) and Customers.xlsx. Ask QA or R&D for a new export, then upload the files here.
+          Flags places that are already customers. New exports: ask QA or R&D.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3 pt-0">

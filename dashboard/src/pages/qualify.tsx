@@ -8,7 +8,7 @@ import { qualifyApi, icpApi, crmApi, type LeadInput, type QualifyBatch, type Lea
 import { exportXlsx } from "@/lib/exportXlsx";
 import { QualificationHistory } from "@/components/QualificationHistory";
 import { TigapoBadge } from "@/components/TigapoBadge";
-import { QualifyIcpDialog } from "@/components/QualifyIcpDialog";
+import { QualifyIcpDialog, applyIcpChoice } from "@/components/QualifyIcpDialog";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -1163,7 +1163,8 @@ export function Qualify() {
   const [verdictTab, setVerdictTab] = useState<"ALL" | "QUALIFY" | "BORDERLINE" | "DISQUALIFY" | "CLIENT">("ALL");
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
-  const { data: icp } = useQuery({ queryKey: ["icp-active"], queryFn: icpApi.getActive });
+  const { data: icps } = useQuery({ queryKey: ["icps"], queryFn: icpApi.list });
+  const scoringWith = icps ? (icps.allProfiles ? `All ${icps.icps.length} profiles` : icps.active.name.replace(/^(Nayax \/ )?Tigapo — /, "")) : null;
 
   /** Back to the upload form and the History list. */
   const closeBatch = () => { setActiveBatchId(null); window.history.replaceState(null, "", window.location.pathname); setLeads([]); setParsed(null); setBulkPushStatus("idle"); setVerdictTab("ALL"); setElapsedSeconds(0); };
@@ -1191,7 +1192,7 @@ export function Qualify() {
   const submitMutation = useMutation({
     mutationFn: async ({ leads: l, icpId, changed }: { leads: LeadInput[]; icpId: string; changed: boolean }) => {
       if (changed) {
-        await icpApi.activate(icpId);
+        await applyIcpChoice(icpId);
         queryClient.invalidateQueries({ queryKey: ["icp-active"] });
         queryClient.invalidateQueries({ queryKey: ["active-icp"] });
         queryClient.invalidateQueries({ queryKey: ["icps"] });
@@ -1361,7 +1362,7 @@ export function Qualify() {
         icon={ListChecks}
         step={3}
         title="Lead Qualifier"
-        description={<>RECON reads each lead’s website and scores it from 0 to 100 against the active ICP{icp && <>: <span className="text-foreground font-medium">{icp.name}</span></>}.</>}
+        description={<>Each lead scored from 0 to 100{scoringWith && <> · <span className="text-foreground font-medium">{scoringWith}</span></>}</>}
       />
 
       {!activeBatchId && (
@@ -1369,7 +1370,7 @@ export function Qualify() {
             <CardHeader>
               <CardTitle className="text-lg">Add the leads to score</CardTitle>
               <CardDescription>
-                From a Maps search, open the search and click <span className="text-foreground">Qualify All</span>. Or upload a CSV or Excel file, or paste a list: the columns (name, website, city…) are detected automatically.
+                A file or a list here, or <span className="text-foreground">Qualify All</span> on a Maps search.
               </CardDescription>
               <div className="flex gap-1 pt-3">
                 <button
