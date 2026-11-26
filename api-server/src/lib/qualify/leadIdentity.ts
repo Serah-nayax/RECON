@@ -20,3 +20,15 @@ export function canonicalizeLeadUrl(value: string): string {
     return raw.toLowerCase().replace(/\/+$/, "");
   }
 }
+/**
+ * The notes of a lead as the scoring sees them: without the parts about Tigapo ("Chain on
+ * Tigapo: Sky Zone", "Tigapo customer 6 km"). Those say who our customers are, not what the
+ * venue is, and the AI read them as a reason to disqualify (Sky Zone Las Vegas at 25, Nov 18,
+ * 2026). The team still sees them: the Tigapo badge and the Already client tab come from elsewhere.
+ */
+export function notesForScoring(notes: string | undefined): string {
+  return (notes ?? "")
+    .split(/\s*[·|;]\s*/)
+    .filter((part) => part && !/tigapo/i.test(part))
+    .join(" · ");
+}

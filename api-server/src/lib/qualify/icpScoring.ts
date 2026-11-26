@@ -13,6 +13,7 @@ import type { LeadInput } from "./qualifyStore.js";
 import type { QualifyResult, SourceSummary } from "./qualifyLead.js";
 import type { SocialIntel } from "./socialLinks.js";
 import { logger } from "../logger.js";
+import { notesForScoring } from "./leadIdentity.js";
 
 // Chosen on a multilingual test set (EN/FR/HE): separates relevant from unrelated sentences
 // well, loads in ~1 s and reads a sentence in ~3 ms on a laptop CPU. Downloaded once (~120 MB).
@@ -42,6 +43,23 @@ const SECTOR_CLEAR = 0.55;
 const SECTOR_LIKELY = 0.45;
 /** Name and category against an example the ICP lists: "Laser tag center" 0.75, "Ten Pin Bowling Alley" 0.69. */
 const EXAMPLE_CLEAR = 0.65;
+
+/**
+ * A gambling disqualifier needs gambling words in the sentence itself. By meaning alone the model put
+ * "Pure gambling venue" on arcades, escape games and game bars: French "jeu/jeux" means both game and
+ * gamble ("bar à jeux", "salle de jeux" scored as a casino; 9 arcades of the Lyon test, Nov 2026).
+ * The Google category is not a passage, so "Video arcade" can never trigger it either.
+ */
+const GAMBLING_SIGNAL = /gambl|casino|betting|slot/i;
+const GAMBLING_PROOF = new RegExp(
+  [
+    "casinos?", "slot machines?", "slots?", "machines? [aà] sous", "jeux? d.argent", "paris sportifs?", "paris hippiques?",
+    "pmu", "bookmakers?", "betting", "gambling", "roulette", "blackjack", "poker", "jackpots?", "spielhallen?",
+    "spielotheken?", "spielbanken?", "gl[üu]cksspiel\\w*", "geldspiel\\w*", "sportwetten", "tragamonedas",
+    "tragaperras", "apuestas?", "scommesse", "gioco d.azzardo", "slot hall", "kasino", "קזינו", "הימורים",
+  ].join("|").replace(/^/, "(?<![\\p{L}])(?:").concat(")(?![\\p{L}])"),
+  "iu",
+);
 
 let extractorPromise: Promise<FeatureExtractionPipeline> | null = null;
 
@@ -142,7 +160,7 @@ const MIN_WORDS = 4;
 
 /** The sentences of the site that can prove a signal. The name and Google category feed the sector fit instead. */
 function passagesOf(lead: LeadInput, pages: PageData[]): string[] {
-  const head: string[] = [lead.notes ?? ""];
+  const head: string[] = [notesForScoring(lead.notes)];
   const body: string[] = [];
   for (const p of pages) {
     head.push(p.title, p.description, ...p.headings.slice(0, 30));
@@ -265,19 +283,28 @@ export async function scoreLeadWithIcp(
   };
 
   const qualifyMatches = qualify.map((s, i) => findMatch(s, i)).filter((m): m is Match => m !== null);
-  const disqualifyMatches = disqualify.map((s, i) => findMatch(s, qualify.length + i, true)).filter((m): m is Match => m !== null);
+  const disqualifyMatches = disqualify
+    .map((s, i) => findMatch(s, qualify.length + i, true))
+    .filter((m): m is Match => m !== null)
+    .filter((m) => !GAMBLING_SIGNAL.test(m.signal.text) || GAMBLING_PROOF.test(m.quote));
   const sectorFit = Math.max(...icpVecs.map((v) => dot(identityVec, v)));
   // The place itself may still read as the sector through a matched signal (a laser tag centre
   // whose main category is "party equipment rental").
   const bestQualify = Math.max(0, ...qualifyMatches.map((m) => m.similarity));
   const fit = Math.max(sectorFit, bestQualify - 0.15);
 
+  // A count signal ("15+ arcade game machines") with no count at all on the site is unknown, not
+  // unmet: most sites never list their games. It leaves the calculation instead of counting as a no.
+  const countUnknown = (s: Signal) =>
+    s.numeric?.kind === "min" && !numbers.some((_, k) => dot(nounVecs[nouns.indexOf(s.numeric!.noun)], numberVecs[k]) >= NUMBER_MATCH);
+  const scored = qualify.filter((s) => qualifyMatches.some((m) => m.signal === s) || !countUnknown(s));
+
   const reasons: string[] = [];
   const matchedWeight = qualifyMatches.reduce((sum, m) => sum + m.signal.weight * (m.strong ? 1 : 0.6), 0);
-  const totalWeight = qualify.reduce((sum, s) => sum + s.weight, 0);
+  const totalWeight = scored.reduce((sum, s) => sum + s.weight, 0);
   const coverage = totalWeight === 0 ? 0 : Math.min(1, matchedWeight / Math.min(totalWeight, Math.max(3, totalWeight * FULL_COVERAGE_SHARE)));
   let score = 25 + 70 * coverage;
-  reasons.push(`${qualifyMatches.length} of ${qualify.length} ICP signals found`);
+  reasons.push(`${qualifyMatches.length} of ${scored.length} ICP signals found`);
 
   if (fit < SECTOR_OFF) {
     score = Math.min(score, 20);
@@ -322,7 +349,7 @@ export async function scoreLeadWithIcp(
     ...disqualifyMatches.map((m) => `✕ ${m.signal.text} — "${short(m.quote, 70)}"`),
   ];
   const found = new Set(qualifyMatches.map((m) => m.signal.text));
-  const missingSignals = qualify.filter((s) => !found.has(s.text)).map((s) => s.text);
+  const missingSignals = scored.filter((s) => !found.has(s.text)).map((s) => s.text);
   if (pages.length === 0) missingSignals.unshift(lead.url?.trim() ? "website could not be crawled" : "no website listed on Google Maps");
 
   logger.info(

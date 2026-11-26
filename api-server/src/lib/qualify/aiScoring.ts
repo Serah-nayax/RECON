@@ -297,6 +297,31 @@ function wordsAreIn(quote: string, normalizedText: string): boolean {
   return q.length >= 3 && ` ${normalizedText} `.includes(` ${q} `);
 }
 
+/** A machine-count signal ("15+ arcade game machines"). */
+const COUNT_SIGNAL = /\d+\s*\+.*\b(machines?|games?|cabinets?)\b/i;
+
+/** The ICP's token signal ("Tokens or coins sold at a counter or changer machine…"). */
+const TOKEN_SIGNAL = /\btokens?\b|\bjetons?\b|\bcoins?\b/i;
+
+/** Google Maps categories that name a games venue. */
+const ARCADE_CATEGORY = /\b(video arcade|amusement cent(er|re)|game cent(er|re)|gaming cent(er|re))\b/i;
+// Arcade games named on the site. "VR arcade" is a VR arena, not a machine fleet.
+const ARCADE_GAMES = /(?<![\p{L}])(arcades?|jeux d.arcade|bornes? d.arcade|bornes? de jeux?|flippers?|pinballs?|claw machines?|machines? [àa] pinces?|redemption|spielautomaten|videogiochi|sala giochi|m[áa]quinas recreativas|recreativos|ארקייד|מכונות משחק)(?![\p{L}])/iu;
+const VR_ARCADE = /(\bvr\b|virtual reality|r[ée]alit[ée] virtuelle)\s*arcades?|arcades?\s*(\bvr\b|virtual reality|r[ée]alit[ée] virtuelle)/gi;
+
+/**
+ * True when the lead's Google category is a games venue and its crawled website (text or photo
+ * captions) names arcade games. The category is read from the lead details, the games only from
+ * the website: the category alone never counts.
+ */
+export function arcadeCategoryConfirmed(content: string): boolean {
+  const category = content.match(/^- Category: (.*)$/m)?.[1] ?? "";
+  if (!ARCADE_CATEGORY.test(category)) return false;
+  const marker = content.indexOf("CRAWLED WEBSITE CONTENT");
+  if (marker === -1) return false;
+  return ARCADE_GAMES.test(content.slice(marker).replace(VR_ARCADE, " "));
+}
+
 function readStatus(value: unknown): SignalStatus {
   return value === "met" || value === "not_met" ? value : "unknown";
 }
@@ -337,19 +362,35 @@ export function readAssessment(parsed: any, icp: IcpConfig, content: string): Ai
   // "yes" and "partial" (70 / 70 / 51), the model saying once that the Street Route ICP names
   // restaurants and once that it does not. The model now quotes the ICP's own words naming the
   // venue type and the content showing the machines before it decides, and both quotes are checked.
-  // The checks only lower the fit, never raise it: letting them turn "partial" into "yes" made a
-  // trampoline park (ICP quote "trampoline", Maps category "Video arcade") a 90 QUALIFY on Aix.
+  // The quote checks only lower the fit: letting them turn "partial" into "yes" made a trampoline
+  // park (ICP quote "trampoline", Maps category "Video arcade") a 90 QUALIFY on Aix. Two facts RECON
+  // checks itself raise it (Nov 2026, FEC review of 4,295 leads): an arcade category confirmed by the
+  // site's own words, and tokens or coins sold for the games.
   // A venue with no machine shown (a bar, a wings restaurant) is not a known target: "unknown",
   // a DISQUALIFY unless signals lift it, never more than BORDERLINE.
   // The one raise allowed: a venue whose content shows the machines is at least "partial". With the
   // FEC ICP the same pizzeria-with-arcade page got "no" (10) on some runs and "partial" (51) on
   // others; "partial" is capped at BORDERLINE, so this cannot create a false QUALIFY.
   const modelFit = fit;
-  const machinesShown = quoteIsInContent(fitEvidence, normalizedContent);
+  const qualify = readAnswers(parsed?.qualifySignals, "q", icp.qualifySignals, normalizedContent);
+  const quotedMachines = quoteIsInContent(fitEvidence, normalizedContent);
+  // An arcade by its Google category whose own site (text or photo captions) speaks of arcade games
+  // runs machines, even when no sentence describes them: most arcade sites never list their games.
+  // The category alone is not enough (trampoline parks and VR arenas are tagged "Video arcade").
+  const arcadeByCategory = arcadeCategoryConfirmed(content);
+  const machinesShown = quotedMachines || arcadeByCategory;
+  // Tokens or coins sold for the games: a staffed venue running a machine fleet, the very venue
+  // Tigapo moves from tokens to a card (Seven Squares Paris, Gulli Parc Aix were held at 59).
+  const tokensSold = qualify.some((s) => s.status === "met" && TOKEN_SIGNAL.test(s.text));
   if (fit === "yes" || fit === "partial") {
     const venueNamed = wordsAreIn(venueQuote, normalize(`${icp.description} ${icp.systemPrompt}`));
     if (!machinesShown) fit = "unknown";
-    else if (fit === "yes" && !venueNamed) fit = "partial";
+    else if (fit === "yes" && !venueNamed && !arcadeByCategory) fit = "partial";
+    else if (fit === "partial" && (arcadeByCategory || tokensSold)) fit = "yes";
+  } else if (fit === "unknown" && arcadeByCategory) {
+    fit = "yes";
+  } else if (fit === "unknown" && tokensSold && quotedMachines) {
+    fit = "yes";
   } else if (fit === "no" && machinesShown) {
     fit = "partial";
   }
@@ -359,6 +400,8 @@ export function readAssessment(parsed: any, icp: IcpConfig, content: string): Ai
   const short = (s: string) => (s.length > 80 ? `${s.slice(0, 79)}…` : s);
   const fitReason =
     fit === modelFit ? modelReason :
+    fit === "yes" && tokensSold ? "It sells tokens or coins for its games: a staffed venue running a machine fleet, to move from tokens to a card." :
+    fit === "yes" ? "Its Google category is an arcade and its own website speaks of arcade games." :
     fit === "partial" ? `The content shows the games ("${short(fitEvidence)}"), but the ICP's text does not name this kind of venue.` :
     "No content shows the machines or games the ICP targets.";
 
@@ -367,7 +410,7 @@ export function readAssessment(parsed: any, icp: IcpConfig, content: string): Ai
     fit,
     fitReason,
     fitEvidence,
-    qualify: readAnswers(parsed?.qualifySignals, "q", icp.qualifySignals, normalizedContent),
+    qualify,
     disqualify: readAnswers(parsed?.disqualifySignals, "d", icp.disqualifySignals, normalizedContent),
   };
 }
@@ -397,13 +440,17 @@ export function scoreAssessment(a: AiAssessment, opts: { hasContent: boolean }):
   });
   const disqualifiers = a.disqualify.filter((s) => s.status === "met");
   const reasons: string[] = [];
+  // A machine count the content does not give ("15+ arcade game machines" unknown) is not a no:
+  // most sites never list their games. It leaves the calculation and the missing list. The 15-machine
+  // threshold itself is unchanged (a management decision).
+  const counted = a.qualify.filter((s) => !(s.status === "unknown" && COUNT_SIGNAL.test(s.text)));
 
   let score: number;
   if (a.fit === "no") {
     score = FIT_BASE.no;
   } else {
     const base = FIT_BASE[a.fit];
-    const needed = Math.max(1, Math.min(SIGNALS_FOR_FULL_SCORE, a.qualify.length));
+    const needed = Math.max(1, Math.min(SIGNALS_FOR_FULL_SCORE, counted.length));
     score = base + (FIT_CEILING[a.fit] - base) * Math.min(1, met.length / needed);
   }
   reasons.push(
@@ -412,7 +459,7 @@ export function scoreAssessment(a: AiAssessment, opts: { hasContent: boolean }):
     a.fit === "no" ? "not the ICP's kind of business" :
     "the machines or games the ICP targets are not shown",
   );
-  reasons.push(`${met.length} of ${a.qualify.length} qualify signals confirmed`);
+  reasons.push(`${met.length} of ${counted.length} qualify signals confirmed`);
 
   if (disqualifiers.length > 0) {
     score = Math.min(score, DISQUALIFIED_CAP);
@@ -439,6 +486,6 @@ export function scoreAssessment(a: AiAssessment, opts: { hasContent: boolean }):
       ...met.map((s) => `${s.label} — "${short(s.evidence, 90)}"`),
       ...disqualifiers.map((s) => `✕ ${s.label} — "${short(s.evidence, 90)}"`),
     ].slice(0, 12),
-    missingSignals: a.qualify.filter((s) => s.status !== "met").map((s) => s.text).slice(0, 8),
+    missingSignals: counted.filter((s) => s.status !== "met").map((s) => s.text).slice(0, 8),
   };
 }

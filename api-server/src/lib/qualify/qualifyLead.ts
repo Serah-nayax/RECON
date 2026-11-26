@@ -10,7 +10,7 @@ import type { IcpConfig } from "../icpStore.js";
 import type { LeadInput } from "./qualifyStore.js";
 import type { SocialIntel } from "./socialLinks.js";
 import { logger } from "../logger.js";
-import { canonicalizeLeadUrl } from "./leadIdentity.js";
+import { canonicalizeLeadUrl, notesForScoring } from "./leadIdentity.js";
 import { buildAiPrompt, buildOutreachPrompt, readAssessment, scoreAssessment, type AiPrompt } from "./aiScoring.js";
 import { askClaude, claudeModel, isClaudeConfigured } from "./claudeClient.js";
 import { emptyUsage, type AiUsage } from "./aiUsage.js";
@@ -333,7 +333,7 @@ export async function qualifyLead(
     lead.category ? `- Category: ${lead.category}` : "",
     lead.city    ? `- City: ${lead.city}` : "",
     lead.country ? `- Country: ${lead.country}` : "",
-    lead.notes   ? `- Notes: ${lead.notes}` : "",
+    notesForScoring(lead.notes) ? `- Notes: ${notesForScoring(lead.notes)}` : "",
     "",
     !hasWebsite
       ? "NOTE: This place has no website listed on Google Maps. Base your assessment on the company name, category, and any available metadata only. Be conservative with the score."

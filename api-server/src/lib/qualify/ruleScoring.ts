@@ -7,6 +7,7 @@ import type { LeadInput } from "./qualifyStore.js";
 import type { DecisionMaker, QualifyResult, SourceSummary } from "./qualifyLead.js";
 import type { SocialIntel } from "./socialLinks.js";
 import { isOffTopicPlace } from "../maps/searchProfile.js";
+import { notesForScoring } from "./leadIdentity.js";
 
 const RX = {
   arcade:
@@ -148,7 +149,7 @@ export function scoreLeadWithRules(
   const pageText = pages
     .map((p) => [p.title, p.description, p.headings.join(" "), (p.imageAlts ?? []).join(" "), p.bodyText, p.jsonLd.join(" ")].join(" "))
     .join(" ");
-  const evidence = `${lead.name} ${lead.category ?? ""} ${lead.notes ?? ""} ${pageText}`;
+  const evidence = `${lead.name} ${lead.category ?? ""} ${notesForScoring(lead.notes)} ${pageText}`;
   const lower = evidence.toLowerCase();
   const has = (rx: RegExp) => rx.test(evidence) || Boolean(HE_BY_RX.get(rx)?.test(evidence));
   const arcadeCategory = (lead.category ?? "").match(ARCADE_CATEGORY_RX)?.[0] ?? null;
