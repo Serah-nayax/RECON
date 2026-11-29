@@ -409,8 +409,16 @@ function JobProgress({ jobId, onBack }: { jobId: string; onBack: () => void }) {
     },
     onSuccess: (res) => {
       setIcpDialogOpen(false);
-      toast({ title: `${res.count} lead(s) sent to Qualifier`, description: "Opening Lead Qualifier…" });
-      setTimeout(() => setLocation(`/qualify?batch=${res.batchId}`), 600);
+      // Places matched with a venue already qualified (same name or website, < 150 m) are not paid twice: say which
+      const skippedList = (res.skippedPlaces ?? []).slice(0, 5)
+        .map((p) => (p.metres == null || p.matched === p.name ? p.name : `${p.name} = ${p.matched} (${p.metres} m)`)).join(" · ");
+      toast({
+        title: `${res.count} lead(s) sent to Qualifier`,
+        description: res.skipped
+          ? `${res.skipped} already qualified, not sent again: ${skippedList}${res.skipped > 5 ? " …" : ""}`
+          : "Opening Lead Qualifier…",
+      });
+      setTimeout(() => setLocation(`/qualify?batch=${res.batchId}`), res.skipped ? 4000 : 600);
     },
     onError: (e) => toast({ title: "Bulk qualify failed", description: e.message, variant: "destructive" }),
   });

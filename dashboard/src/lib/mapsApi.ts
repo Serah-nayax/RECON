@@ -190,7 +190,8 @@ export const mapsApi = {
     ),
   /** Sends the places to the Lead Qualifier: those in leadIds, or every place of the list. */
   qualifyAll: (jobId: string, leadIds?: string[]) =>
-    apiFetch<{ ok: boolean; batchId: string; count: number; message: string }>(
+    apiFetch<{ ok: boolean; batchId: string; count: number; message: string; skipped?: number;
+      skippedPlaces?: { name: string; matched: string; metres: number | null }[] }>(
       `/api/maps/${jobId}/qualify-all`,
       { method: "POST", body: JSON.stringify(leadIds ? { leadIds } : {}) },
     ),

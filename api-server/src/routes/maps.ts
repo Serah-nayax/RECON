@@ -20,7 +20,7 @@ import { suggestPlaces } from "../lib/maps/gazetteer.js";
 import { ALL_FIELDS, type MapsField, type MapsLead } from "../lib/maps/googleMapsCrawler.js";
 import { qualifyIcpLabel } from "../lib/icpStore.js";
 import { createBatch, listBatches } from "../lib/qualify/qualifyStore.js";
-import { canonicalizeLeadUrl } from "../lib/qualify/leadIdentity.js";
+import { canonicalizeLeadUrl, sameVenueNearby } from "../lib/qualify/leadIdentity.js";
 import { runQualifyBatch } from "../lib/qualify/qualifyRunner.js";
 import { localiseTerms, termSynonyms } from "../lib/maps/translateTerms.js";
 import { type PlaceRelevance } from "../lib/maps/searchProfile.js";
@@ -274,11 +274,32 @@ function leadKeys(input: { name: string; url?: string; city?: string }): string[
   return keys;
 }
 
-/** Keys of every lead already in a qualification batch, whatever started it (FEC, CSV, Maps, RECON). */
-function qualifiedIdentities(): Set<string> {
-  const keys = new Set<string>();
-  for (const batch of listBatches()) for (const l of batch.leads) for (const k of leadKeys(l.input)) keys.add(k);
-  return keys;
+type Seen = { name: string; url?: string; lat?: number; lng?: number };
+/** Every lead already in a qualification batch, whatever started it (FEC, CSV, Maps, RECON): exact keys, and the
+ *  leads with GPS on a ~1 km grid to find the same venue under another city text (FEC sends "Madrid", Maps the full address). */
+function qualifiedIdentities(): { keys: Set<string>; grid: Map<string, Seen[]> } {
+  const keys = new Set<string>(), grid = new Map<string, Seen[]>();
+  for (const batch of listBatches()) for (const l of batch.leads) {
+    for (const k of leadKeys(l.input)) keys.add(k);
+    const { lat, lng } = l.input;
+    if (typeof lat === "number" && typeof lng === "number") {
+      const g = cellOf(lat, lng); if (!grid.has(g)) grid.set(g, []); grid.get(g)!.push(l.input);
+    }
+  }
+  return { keys, grid };
+}
+const cellOf = (lat: number, lng: number) => `${Math.floor(lat * 100)}:${Math.floor(lng * 100)}`;
+/** The lead already qualified that is this venue (exact key, or same name / website less than 150 m away), else null. */
+function alreadyQualifiedAs(input: ReturnType<typeof toQualifyInput>, seen: ReturnType<typeof qualifiedIdentities>): { name: string; metres: number | null } | null {
+  if (leadKeys(input).some((k) => seen.keys.has(k))) return { name: input.name, metres: null };
+  if (typeof input.lat !== "number" || typeof input.lng !== "number") return null;
+  const i = Math.floor(input.lat * 100), j = Math.floor(input.lng * 100);
+  for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++)
+    for (const s of seen.grid.get(`${i + di}:${j + dj}`) ?? []) {
+      const m = sameVenueNearby(input, s);
+      if (m != null) return { name: s.name, metres: m };
+    }
+  return null;
 }
 
 /** What the qualifier gets for a Maps place: its website when it has one, and what Google Maps says of it. */
@@ -315,16 +336,22 @@ router.post("/maps/:jobId/qualify-all", (req, res) => {
 
   const body = (req.body ?? {}) as { leadIds?: unknown };
   const wanted = Array.isArray(body.leadIds) ? new Set(body.leadIds.map(String)) : null;
-  // Places already qualified in an earlier batch (any source) are not paid for again.
-  const alreadyQualified = qualifiedIdentities();
+  // Places already qualified in an earlier batch (any source) are not paid for again. Each one skipped is listed with
+  // the lead it matched, so the team can check no venue was lost.
+  const seen = qualifiedIdentities();
   const candidates = withRelevance(job)
     .filter((lead) => lead.name && (wanted ? wanted.has(lead.id) : lead.relevance !== "offTopic"))
     .sort((a, b) => RELEVANCE_RANK[a.relevance] - RELEVANCE_RANK[b.relevance]);
-  const eligibleLeads = candidates.filter((lead) => !leadKeys(toQualifyInput(lead)).some((k) => alreadyQualified.has(k)));
-  const skipped = candidates.length - eligibleLeads.length;
+  const skippedPlaces: { name: string; matched: string; metres: number | null }[] = [];
+  const eligibleLeads = candidates.filter((lead) => {
+    const hit = alreadyQualifiedAs(toQualifyInput(lead), seen);
+    if (hit) skippedPlaces.push({ name: lead.name, matched: hit.name, metres: hit.metres });
+    return !hit;
+  });
+  const skipped = skippedPlaces.length;
 
   if (eligibleLeads.length === 0) {
-    res.status(409).json({ error: skipped ? "Every place was already qualified in an earlier batch" : "No places to qualify", skipped });
+    res.status(409).json({ error: skipped ? "Every place was already qualified in an earlier batch" : "No places to qualify", skipped, skippedPlaces });
     return;
   }
 
@@ -339,6 +366,7 @@ router.post("/maps/:jobId/qualify-all", (req, res) => {
     batchId: batch.batchId,
     count: eligibleLeads.length,
     skipped,
+    skippedPlaces,
     message: `Qualify batch started for ${eligibleLeads.length} lead(s)${skipped ? `, ${skipped} already qualified in an earlier batch skipped` : ""}`,
   });
 });

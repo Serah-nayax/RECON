@@ -32,3 +32,32 @@ export function notesForScoring(notes: string | undefined): string {
     .filter((part) => part && !/tigapo/i.test(part))
     .join(" · ");
 }
+
+/**
+ * Same venue seen twice (e.g. sent by FEC from open data, then found again by a Google Maps search):
+ * less than 150 m apart AND the same website or the same name (case, accents and punctuation ignored).
+ * Distance is always required: sites of one chain share a website, and a name alone repeats across a city.
+ * Without GPS on either side this says false: the venue is qualified again rather than lost.
+ */
+export const NEAR_SAME_VENUE_M = 150;
+export function normLeadName(value: string | undefined): string {
+  return String(value ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+}
+const hasGps = (p: { lat?: number; lng?: number }) =>
+  typeof p.lat === "number" && typeof p.lng === "number" && Number.isFinite(p.lat) && Number.isFinite(p.lng) && !(p.lat === 0 && p.lng === 0);
+export function metresApart(a: { lat?: number; lng?: number }, b: { lat?: number; lng?: number }): number {
+  if (!hasGps(a) || !hasGps(b)) return Infinity;
+  const r = Math.PI / 180, dLat = (b.lat! - a.lat!) * r, dLng = (b.lng! - a.lng!) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat! * r) * Math.cos(b.lat! * r) * Math.sin(dLng / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(h));
+}
+export function sameVenueNearby(
+  a: { name: string; url?: string; lat?: number; lng?: number },
+  b: { name: string; url?: string; lat?: number; lng?: number },
+): number | null {
+  const d = metresApart(a, b);
+  if (!(d < NEAR_SAME_VENUE_M)) return null;
+  const sameSite = !!(a.url?.trim() && b.url?.trim() && canonicalizeLeadUrl(a.url) === canonicalizeLeadUrl(b.url));
+  const na = normLeadName(a.name), nb = normLeadName(b.name);
+  return sameSite || (na !== "" && na === nb) ? Math.round(d) : null;
+}
