@@ -314,6 +314,11 @@ export interface OverviewVenue {
   tigapoOperator: string | null;
   /** No website and nothing confirmed what it is: to check by hand. */
   toCheck?: boolean;
+  venueType?: string | null;
+  chain?: string | null;
+  features?: string[];
+  machines?: string | null;
+  payment?: string | null;
   error: string | null;
 }
 

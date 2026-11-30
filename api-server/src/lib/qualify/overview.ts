@@ -34,6 +34,14 @@ export interface OverviewVenue {
   tigapoOperator: string | null;
   /** No website and nothing confirmed what it is: a person checks it (see toCheck.ts). */
   toCheck: boolean;
+  /** What the AI says the venue is ("bowling centre with arcade"), else its first Google category. */
+  venueType: string | null;
+  chain: string | null;
+  /** What it offers, from the AI's reading: "Party rooms", "Food & drink", "Redemption". */
+  features: string[];
+  /** Machine count and payment system, only when the AI found them (often unknown). */
+  machines: string | null;
+  payment: string | null;
   /** Why it is not scored (FAILED only). */
   error: string | null;
 }
@@ -166,6 +174,25 @@ function currentIcpResolver(): (name: string) => string {
   };
 }
 
+/** An AI value worth showing: not "unknown"/"none", cut to a short line. */
+function known(value: string | null | undefined, max: number): string | null {
+  const v = value?.trim();
+  if (!v || /^(unknown|none|n\/a|not (found|stated|shown|mentioned))\b/i.test(v)) return null;
+  return v.length > max ? `${v.slice(0, max - 1)}…` : v;
+}
+
+function venueFacts(lead: LeadResult): Pick<OverviewVenue, "venueType" | "chain" | "features" | "machines" | "payment"> {
+  const vi = lead.venueIntel;
+  const type = known(vi?.venueType, 48) ?? known(lead.input.category?.split(",")[0], 48);
+  return {
+    venueType: type ? type[0]!.toUpperCase() + type.slice(1) : null,
+    chain: vi?.isChain ? known(vi.chainName, 32) : null,
+    features: vi ? [vi.hasPartyRooms && "Party rooms", vi.hasFoodBeverage && "Food & drink", vi.hasRedemption && "Redemption"].filter((f): f is string => !!f) : [],
+    machines: known(vi?.estimatedMachineCount, 32),
+    payment: known(vi?.paymentSystem, 40),
+  };
+}
+
 interface Attempt {
   lead: LeadResult;
   batch: QualifyBatch;
@@ -222,6 +249,7 @@ function buildVenues(): { venues: OverviewVenue[]; attempts: number } {
       verdictChanged: new Set(scored.map((a) => a.lead.verdict)).size > 1,
       tigapoOperator: null,
       toCheck: latestScored ? needsCheck(lead) : false,
+      ...venueFacts(lead),
       error: status === "FAILED" ? lead.error : null,
     });
     gps.push({ lat: lead.input.lat, lng: lead.input.lng });

@@ -32,7 +32,7 @@ Leads that are already Tigapo locations get the same **Tigapo** badge as on Maps
 The **Dashboard** page (top right) shows every venue qualified so far, counted once: a venue qualified again, or found in two searches, shows only its latest result. Venues to check by hand carry a "To check · no website" tag.
 
 - 4 tiles: Qualify (to contact), Borderline (to check), Tigapo client, Disqualify, each with the venues added this week. A click shows that list.
-- The venue list, best score first: search box, **Country** and **Profile** filters, **All** and **Not scored** links, and an **Excel** button that downloads the rows shown. Venues scored with an ICP that was later deleted are counted under the closest current ICP.
+- The venue list, best score first: score, what the venue is, chain and what it offers (party rooms, food & drink, redemption). Click a venue for its next step, address and contacts. Above it: search box, **Country** and **Profile** filters, **All** and **Not scored** links, and an **Excel** button that downloads the rows shown. Venues scored with an ICP that was later deleted are counted under the closest current ICP.
 
 The spread of scores is on the ICP page.
 

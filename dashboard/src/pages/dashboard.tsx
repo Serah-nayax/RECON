@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
   LayoutDashboard, Download, CheckCircle2, AlertTriangle, XCircle, Handshake, CircleSlash, Loader2,
-  ExternalLink, Search, Sparkles, ArrowRight, RefreshCw, Phone, Globe,
+  ExternalLink, Search, Sparkles, ArrowRight, RefreshCw, Phone, Globe, ChevronDown,
 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
@@ -78,16 +78,106 @@ function StatusBadge({ status }: { status: VenueStatus }) {
   );
 }
 
-/** Score as a number on a short bar: readable at a glance down the list. */
-function ScoreCell({ score, status }: { score: number | null; status: VenueStatus }) {
-  if (score === null) return <span className="text-muted-foreground">—</span>;
+/** The score in a ring of the verdict's colour, filled to the score: readable at a glance down the list. */
+function ScoreRing({ score, status }: { score: number | null; status: VenueStatus }) {
+  const color = STATUS_META[status].color;
+  const pct = score ?? 0;
   return (
-    <div className="flex items-center justify-end gap-2">
-      <div className="hidden sm:block h-1.5 w-12 rounded-full bg-muted overflow-hidden">
-        <div className="h-full rounded-full" style={{ width: `${Math.max(4, score)}%`, background: STATUS_META[status].color }} />
-      </div>
-      <span className="w-7 text-right tabular-nums font-semibold">{score}</span>
+    <div
+      className="relative h-11 w-11 shrink-0 rounded-full grid place-items-center"
+      style={{ background: `conic-gradient(${color} ${pct}%, color-mix(in srgb, ${color} 14%, transparent) 0)` }}
+      aria-label={score === null ? "Not scored" : `Score ${score}`}
+    >
+      <span className="h-8 w-8 rounded-full bg-card grid place-items-center text-sm font-semibold tabular-nums">
+        {score ?? "–"}
+      </span>
     </div>
+  );
+}
+
+function ago(iso: string | null): string {
+  if (!iso) return "";
+  const days = Math.floor((Date.now() - Date.parse(iso)) / 86_400_000);
+  if (days <= 0) return "today";
+  if (days === 1) return "yesterday";
+  if (days < 30) return `${days} days ago`;
+  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
+
+function Chip({ children, tone }: { children: ReactNode; tone?: "violet" | "blue" }) {
+  const cls = tone === "violet"
+    ? "border-violet-300 bg-violet-50 text-violet-800 dark:border-violet-800 dark:bg-violet-950 dark:text-violet-200"
+    : tone === "blue"
+      ? "border-sky-300 bg-sky-50 text-sky-800 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-200"
+      : "border-border bg-muted/60 text-muted-foreground";
+  return <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${cls}`}>{children}</span>;
+}
+
+/** One venue: what it is at a glance; the next step and the address on click. */
+function VenueRow({ v, showStatus, open, onToggle }: { v: OverviewVenue; showStatus: boolean; open: boolean; onToggle: () => void }) {
+  const toCheck = v.toCheck && v.status !== "CLIENT";
+  const detail = v.status === "FAILED" ? v.error : v.recommendedAction;
+  const site = v.url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
+  return (
+    <li className={`transition-colors ${open ? "bg-muted/40" : "hover:bg-muted/30"}`}>
+      <div className="flex items-center gap-3 py-3 px-2 cursor-pointer" onClick={onToggle}>
+        <ScoreRing score={v.score} status={v.status} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="font-medium truncate">{v.name}</span>
+            {showStatus && <StatusBadge status={v.status} />}
+          </div>
+          <p className="text-xs text-muted-foreground truncate">
+            {[v.venueType, v.country].filter(Boolean).join(" · ")}
+          </p>
+          {(toCheck || v.chain || v.tigapoOperator || (v.features?.length ?? 0) > 0) && (
+            <div className="mt-1.5 flex flex-wrap gap-1">
+              {toCheck && <Chip tone="violet">To check · no website</Chip>}
+              {v.tigapoOperator && <Chip tone="blue">Tigapo · {v.tigapoOperator}</Chip>}
+              {v.chain && <Chip>Chain · {v.chain}</Chip>}
+              {v.features?.map((f) => <Chip key={f}>{f}</Chip>)}
+            </div>
+          )}
+        </div>
+        <div className="hidden sm:flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+          {v.phone && (
+            <a href={`tel:${v.phone.replace(/\s/g, "")}`} title={v.phone} className="h-8 w-8 grid place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-primary">
+              <Phone className="h-4 w-4" />
+            </a>
+          )}
+          {v.url && (
+            <a href={v.url} target="_blank" rel="noreferrer" title={site} className="h-8 w-8 grid place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-primary">
+              <Globe className="h-4 w-4" />
+            </a>
+          )}
+        </div>
+        <span className="hidden md:block w-20 text-right text-xs text-muted-foreground">{ago(v.lastAt)}</span>
+        <ChevronDown className={`h-4 w-4 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
+      </div>
+      {open && (
+        <div className="pl-[4.25rem] pr-4 pb-4 grid gap-3 sm:grid-cols-[1fr_auto] text-sm">
+          <div className="space-y-2">
+            {detail && (
+              <div>
+                <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{v.status === "FAILED" ? "Why not scored" : "Next step"}</p>
+                <p className="mt-0.5 leading-relaxed">{detail}</p>
+              </div>
+            )}
+            {toCheck && <p className="text-xs text-violet-700 dark:text-violet-300">No website: the AI could not confirm what it is. Check by phone or on Google Maps (photos, reviews).</p>}
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              {v.address && <span>{v.address}</span>}
+              {v.phone && <span>{v.phone}</span>}
+              {v.url && <a href={v.url} target="_blank" rel="noreferrer" className="text-primary hover:underline">{site}</a>}
+              {v.machines && <span>Machines: {v.machines}</span>}
+              {v.payment && <span>Payment: {v.payment}</span>}
+            </div>
+          </div>
+          <Link href={`/qualify?batch=${v.batchId}`} className="self-start inline-flex items-center gap-1 text-xs text-primary hover:underline whitespace-nowrap">
+            Full qualification <ExternalLink className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+      )}
+    </li>
   );
 }
 
@@ -100,7 +190,7 @@ function FilterSelect({ label, value, options, onChange }: { label: string; valu
       onChange={(e) => onChange(e.target.value)}
       className={`h-8 rounded-md border bg-card px-2 text-sm focus:outline-none focus:ring-2 ring-ring ${value !== "all" ? "border-primary text-foreground" : "text-muted-foreground"}`}
     >
-      <option value="all">All {label.toLowerCase()}s</option>
+      <option value="all">All {label === "Country" ? "countries" : `${label.toLowerCase()}s`}</option>
       {options.map((o) => <option key={o.value} value={o.value}>{o.value} ({fmt(o.n)})</option>)}
     </select>
   );
@@ -139,8 +229,9 @@ function VenueTable({ venues, view, setView, filters }: {
       setExporting(false);
     }
   };
-  // One verdict at a time: its column would repeat the same badge on every row.
+  // One verdict at a time: its badge would repeat on every row.
   const showStatus = view === "all";
+  const [open, setOpen] = useState<string | null>(null);
 
   return (
     <Card className="p-5" id="venues">
@@ -169,56 +260,15 @@ function VenueTable({ venues, view, setView, filters }: {
         )}
       </div>
 
-      <div className="mt-3 overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left text-xs text-muted-foreground border-b">
-              <th className="py-2 pr-3 font-medium">Venue</th>
-              <th className="py-2 pr-3 font-medium text-right">Score</th>
-              {showStatus && <th className="py-2 pr-3 font-medium">Status</th>}
-              <th className="py-2 pr-3 font-medium">{view === "FAILED" ? "Why" : "Next step"}</th>
-              <th className="py-2 pr-3 font-medium">Contact</th>
-              <th className="py-2 font-medium text-right">Qualified</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.slice(0, limit).map((v) => (
-              <tr key={`${v.batchId}-${v.leadId}`} className="border-b last:border-0 align-top hover:bg-muted/50">
-                <td className="py-3 pr-3 max-w-[260px]">
-                  <Link href={`/qualify?batch=${v.batchId}`} className="font-medium hover:text-primary hover:underline">{v.name}</Link>
-                  <p className="text-xs text-muted-foreground truncate" title={v.address ?? ""}>{v.country}{v.address ? ` · ${v.address}` : ""}</p>
-                  {v.tigapoOperator && <p className="text-[11px] text-muted-foreground">Tigapo: {v.tigapoOperator}</p>}
-                  {v.toCheck && v.status !== "CLIENT" && (
-                    <span className="mt-1 inline-block rounded-full border border-violet-300 bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-800 dark:border-violet-800 dark:bg-violet-950 dark:text-violet-200" title="No website: the AI could not confirm what it is. Check by phone or on Google Maps.">
-                      To check · no website
-                    </span>
-                  )}
-                </td>
-                <td className="py-3 pr-3"><ScoreCell score={v.score} status={v.status} /></td>
-                {showStatus && <td className="py-3 pr-3"><StatusBadge status={v.status} /></td>}
-                <td className="py-3 pr-3 max-w-[380px] text-xs text-muted-foreground">
-                  <p className="line-clamp-2" title={v.recommendedAction ?? v.error ?? ""}>{v.status === "FAILED" ? v.error : v.recommendedAction ?? "—"}</p>
-                </td>
-                <td className="py-3 pr-3 text-xs whitespace-nowrap">
-                  {v.phone && <a href={`tel:${v.phone.replace(/\s/g, "")}`} className="flex items-center gap-1 hover:text-primary"><Phone className="h-3 w-3" />{v.phone}</a>}
-                  {v.url && (
-                    <a href={v.url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-muted-foreground hover:text-primary max-w-[180px]">
-                      <Globe className="h-3 w-3 shrink-0" /><span className="truncate">{v.url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")}</span>
-                    </a>
-                  )}
-                </td>
-                <td className="py-3 text-right text-xs text-muted-foreground whitespace-nowrap">
-                  {v.lastAt ? new Date(v.lastAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "—"}
-                  <Link href={`/qualify?batch=${v.batchId}`} className="ml-2 inline-flex text-muted-foreground hover:text-primary" aria-label="Open the qualification">
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </Link>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {rows.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No venue here.</p>}
-      </div>
+      <ul className="mt-3 divide-y">
+        {rows.slice(0, limit).map((v) => {
+          const id = `${v.batchId}-${v.leadId}`;
+          return (
+            <VenueRow key={id} v={v} showStatus={showStatus} open={open === id} onToggle={() => setOpen(open === id ? null : id)} />
+          );
+        })}
+      </ul>
+      {rows.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No venue here.</p>}
       {rows.length > limit && (
         <div className="mt-3 text-center">
           <Button variant="outline" size="sm" onClick={() => setLimit(limit + 50)}>Show 50 more ({fmt(rows.length - limit)} left)</Button>
