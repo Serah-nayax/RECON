@@ -12,6 +12,8 @@
 #   K8S_NAMESPACE            namespace of the RECON deployment
 #   K8S_DEPLOYMENT           name of the RECON deployment, e.g. recon
 #   K8S_CONTAINER            name of the container inside that deployment, e.g. recon
+# Optional, all four (secured) to change RECON's keys at the next deploy:
+#   RECON_DATABASE_URL, RECON_DATABASE_URL_UNPOOLED, RECON_CRAWLER_API_KEY, RECON_ANTHROPIC_API_KEY
 # Optional:
 #   KUBECTL_VERSION          default v1.31.0 (keep within one minor version of the cluster)
 
@@ -78,6 +80,13 @@ definitions:
           # With two, a search started on one copy is missing from the other's list, and both resume the
           # same work after a restart. "Recreate" stops the old copy before the new one starts, for the same reason.
           - kubectl -n "$K8S_NAMESPACE" patch "deployment/$K8S_DEPLOYMENT" -p '{"spec":{"replicas":1,"strategy":{"type":"Recreate","rollingUpdate":null}}}'
+          # New keys, when set as secured variables in Bitbucket: written into RECON's settings, never printed.
+          - >-
+            if [ -n "$RECON_DATABASE_URL" ] && [ -n "$RECON_DATABASE_URL_UNPOOLED" ] && [ -n "$RECON_CRAWLER_API_KEY" ] && [ -n "$RECON_ANTHROPIC_API_KEY" ]; then
+            kubectl -n "$K8S_NAMESPACE" set env "deployment/$K8S_DEPLOYMENT" -c "$K8S_CONTAINER"
+            DATABASE_URL="$RECON_DATABASE_URL" DATABASE_URL_UNPOOLED="$RECON_DATABASE_URL_UNPOOLED"
+            CRAWLER_API_KEY="$RECON_CRAWLER_API_KEY" ANTHROPIC_API_KEY="$RECON_ANTHROPIC_API_KEY" > /dev/null && echo "RECON keys updated";
+            else echo "RECON keys unchanged (the 4 RECON_* secured variables are not all set)"; fi
           # New image, and room reserved on the node's disk: with none reserved, RECON was the first copy evicted
           # when the node ran low on disk (Chromium and the data it loads use ~250 MB).
           - kubectl -n "$K8S_NAMESPACE" patch "deployment/$K8S_DEPLOYMENT" -p "{\"spec\":{\"template\":{\"spec\":{\"containers\":[{\"name\":\"$K8S_CONTAINER\",\"image\":\"$DEPLOY_IMAGE\",\"resources\":{\"requests\":{\"memory\":\"1Gi\",\"ephemeral-storage\":\"1Gi\"}}}]}}}}"
