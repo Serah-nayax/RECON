@@ -35,11 +35,13 @@ definitions:
           - export AWS_WEB_IDENTITY_TOKEN_FILE=$(mktemp)
           - echo "$BITBUCKET_STEP_OIDC_TOKEN" > "$AWS_WEB_IDENTITY_TOKEN_FILE"
           - aws eks update-kubeconfig --region "$AWS_DEFAULT_REGION" --name "$EKS_CLUSTER_NAME"
-          # RECON's state: copies, limits and probes, why it last stopped (OOMKilled...), memory now, last logs.
+          # RECON's state: copies, why each copy stopped (Evicted, OOMKilled...), limits, memory now, last logs.
+          # Only listed lines of "describe" are printed: never its Environment block, which holds the secrets.
           - &recon-diagnose >-
             kubectl -n "$K8S_NAMESPACE" get "deployment/$K8S_DEPLOYMENT" -o wide || true;
             kubectl -n "$K8S_NAMESPACE" get pods -l app=recon -o wide || true;
-            kubectl -n "$K8S_NAMESPACE" describe pods -l app=recon | sed -n '/^Containers:/,/^Conditions:/p;/^Events:/,$p' || true;
+            kubectl -n "$K8S_NAMESPACE" get nodes || true;
+            kubectl -n "$K8S_NAMESPACE" describe pods -l app=recon | grep -E '^Name:|^Node:|^Start Time:|^Status:|^Reason:|^Message:|^ +(State|Last State|Reason|Message|Exit Code|Started|Finished|Ready|Restart Count|Limits|Requests|memory|cpu|ephemeral-storage):|^ +(Normal|Warning) ' || true;
             kubectl -n "$K8S_NAMESPACE" top pod -l app=recon || true;
             kubectl -n "$K8S_NAMESPACE" logs -l app=recon --tail=150 || true;
             kubectl -n "$K8S_NAMESPACE" logs -l app=recon --previous --tail=80 || true
@@ -76,7 +78,9 @@ definitions:
           # With two, a search started on one copy is missing from the other's list, and both resume the
           # same work after a restart. "Recreate" stops the old copy before the new one starts, for the same reason.
           - kubectl -n "$K8S_NAMESPACE" patch "deployment/$K8S_DEPLOYMENT" -p '{"spec":{"replicas":1,"strategy":{"type":"Recreate","rollingUpdate":null}}}'
-          - kubectl -n "$K8S_NAMESPACE" patch "deployment/$K8S_DEPLOYMENT" -p "{\"spec\":{\"template\":{\"spec\":{\"containers\":[{\"name\":\"$K8S_CONTAINER\",\"image\":\"$DEPLOY_IMAGE\"}]}}}}"
+          # New image, and room reserved on the node's disk: with none reserved, RECON was the first copy evicted
+          # when the node ran low on disk (Chromium and the data it loads use ~250 MB).
+          - kubectl -n "$K8S_NAMESPACE" patch "deployment/$K8S_DEPLOYMENT" -p "{\"spec\":{\"template\":{\"spec\":{\"containers\":[{\"name\":\"$K8S_CONTAINER\",\"image\":\"$DEPLOY_IMAGE\",\"resources\":{\"requests\":{\"memory\":\"1Gi\",\"ephemeral-storage\":\"1Gi\"}}}]}}}}"
           - kubectl -n "$K8S_NAMESPACE" rollout status "deployment/$K8S_DEPLOYMENT" --timeout=10m
         after-script:
           - rm -f "$HOME/.kube/config"

@@ -14,6 +14,9 @@ import { logger } from "./logger.js";
  * A missing or unreadable copy just means a full download, as before.
  */
 const CACHE_DIR = path.resolve(process.cwd(), ".db-cache");
+// Off in the hosted container (RECON_DB_CACHE=off): each new copy starts with an empty disk, so the copy is never
+// reused there, and its ~120 MB of temporary disk got RECON evicted when the cluster node ran low on disk.
+const CACHE_ON = process.env.RECON_DB_CACHE !== "off";
 
 interface CacheFile {
   rows: Record<string, { hash: string; row: Record<string, unknown> }>;
@@ -34,7 +37,7 @@ export async function loadRowsCached<T extends Record<string, unknown>>(
 
   let cached: CacheFile = { rows: {} };
   try {
-    cached = JSON.parse(await fs.readFile(file, "utf8")) as CacheFile;
+    if (CACHE_ON) cached = JSON.parse(await fs.readFile(file, "utf8")) as CacheFile;
   } catch {
     // No copy yet (first start) or an unreadable one: everything is downloaded.
   }
@@ -59,7 +62,7 @@ export async function loadRowsCached<T extends Record<string, unknown>>(
     out.push(row as T);
   }
 
-  try {
+  if (CACHE_ON) try {
     await fs.mkdir(CACHE_DIR, { recursive: true });
     await fs.writeFile(file, JSON.stringify(next));
   } catch (err) {

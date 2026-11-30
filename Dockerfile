@@ -38,7 +38,8 @@ ENV NODE_ENV=production \
     RECON_BASE_PATH=/recon \
     DASHBOARD_DIST=/app/dashboard/dist/public \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
-    RECON_MODELS_DIR=/app/models
+    RECON_MODELS_DIR=/app/models \
+    RECON_DB_CACHE=off
 WORKDIR /app/api-server
 
 COPY --from=build /out/api-server ./
