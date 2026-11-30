@@ -14,7 +14,7 @@ const isPlayVenue = (category: string) =>
 const GAMBLING_NAME = /\b(snai|sisal|lottomatica|gamenet|goldbet|eurobet|maxbet|betflag|planetwin|bet\d*|poker\w*|scommesse|slots?|vlt|bingo|casin[oò]|777|paris sportifs|pmu|tabacchi)\b/i;
 
 // Categories sure enough to keep a venue with no phone (it can still be visited or searched).
-const MACHINE_CATEGORY = /arcade|bowling|game cent(er|re)|gaming cent(er|re)/i;
+const MACHINE_CATEGORY = /arcade|bowling|game cent(er|re)|gaming cent(er|re)|laser ?(tag|game)/i;
 // Public playgrounds, tagged "Amusement center" on Maps: not businesses.
 const PUBLIC_PLAYGROUND = /\b(area|parco|aree) giochi\b|playground|aire de jeux|giardin/i;
 
@@ -27,7 +27,7 @@ export function phoneOf(notes: string | undefined): string | null {
 /**
  * A lead to check by phone: no website, and nothing confirmed what it is, so the AI verdict rests on
  * the name and the Google category only. Flagged: a play venue (or unknown category) with a phone
- * number, or an arcade, bowling or game center even without one. Not flagged: a lead ruled out for a
+ * number, or an arcade, bowling, game center or laser game even without one. Not flagged: a lead ruled out for a
  * real reason, a hotel or shop, a betting hall, a public playground, or another place with no phone
  * (324 flagged before these rules on Nov 30, 2026, mostly public playgrounds).
  */

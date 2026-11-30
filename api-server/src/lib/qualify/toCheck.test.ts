@@ -54,6 +54,7 @@ test("an arcade, bowling or game center stays flagged without a phone; public pl
   const place = (name: string, category: string, notes = "") => lead({ input: { name, url: "", category, notes } });
   assert.equal(needsCheck(place("Game Center", "Video arcade")), true);
   assert.equal(needsCheck(place("Bowling Gabriele", "Ten Pin Bowling Alley")), true);
+  assert.equal(needsCheck(place("Laser Quest", "Laser tag center")), true);
   assert.equal(needsCheck(place("Kids Fun", "Amusement center")), false);
   assert.equal(needsCheck(place("Area Giochi - del Corno", "Amusement center", "phone +39 02 123456")), false);
 });
