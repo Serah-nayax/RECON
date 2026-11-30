@@ -19,7 +19,7 @@ Verdicts are stable: each lead gets 2 opinions, plus a 3rd if they disagree. Onl
 
 For leads worth contacting, the AI also writes sales notes: pitch angle, opening hook, next action.
 
-**To check (no website):** a place with no website whose type nothing could confirm (only its name and Google category) is marked **To check**, when one phone call can settle it: its Google category is a play venue (arcade, bowling, laser game, trampoline park, playground…) and Maps gave a phone number. Not flagged: hotels, shops, bars or B&Bs (they rarely run machines), betting and slot halls, and places with no phone (mostly public playgrounds). It is not flagged either when it was ruled out for a real reason (wrong kind of business, a disqualifying signal). In both Excel files it sits between Qualify and Borderline, in violet, with "check by phone or on Google Maps". The AI verdict itself is kept.
+**To check (no website):** a place with no website whose type nothing could confirm (only its name and Google category) is marked **To check**, when one phone call can settle it: its Google category is a play venue (arcade, bowling, laser game, trampoline park, playground…) and Maps gave a phone number; an arcade, bowling or game center stays flagged even without a phone. Not flagged: hotels, shops, bars or B&Bs (they rarely run machines), betting and slot halls, public playgrounds, and other places with no phone. It is not flagged either when it was ruled out for a real reason (wrong kind of business, a disqualifying signal). In both Excel files it sits between Qualify and Borderline, in violet, with "check by phone or on Google Maps". The AI verdict itself is kept.
 
 ## Export
 

@@ -50,6 +50,14 @@ test("no phone to call, or a betting hall: not flagged", () => {
   assert.equal(needsCheck(named("Fec S.r.l.")), true);
 });
 
+test("an arcade, bowling or game center stays flagged without a phone; public playgrounds never", () => {
+  const place = (name: string, category: string, notes = "") => lead({ input: { name, url: "", category, notes } });
+  assert.equal(needsCheck(place("Game Center", "Video arcade")), true);
+  assert.equal(needsCheck(place("Bowling Gabriele", "Ten Pin Bowling Alley")), true);
+  assert.equal(needsCheck(place("Kids Fun", "Amusement center")), false);
+  assert.equal(needsCheck(place("Area Giochi - del Corno", "Amusement center", "phone +39 02 123456")), false);
+});
+
 test("old explanation without the reasons: not flagged", () => {
   assert.equal(needsCheck(lead({ icpExplanation: "Arcade with limited info." })), false);
 });

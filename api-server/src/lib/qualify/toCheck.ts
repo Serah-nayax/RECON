@@ -11,7 +11,12 @@ const NOT_PLAY = /store|shop|escape|casino|betting|lottery/i;
 const isPlayVenue = (category: string) =>
   /arcade|amusement/i.test(category) || (PLAY_CATEGORY.test(category) && !NOT_PLAY.test(category));
 // Betting and slot halls tagged "Video arcade" on Maps (Snai, VLT, Sala slot): gambling, not leads.
-const GAMBLING_NAME = /\b(snai|sisal|lottomatica|goldbet|eurobet|bet\d*|scommesse|slots?|vlt|bingo|casin[oò]|paris sportifs|pmu|tabacchi)\b/i;
+const GAMBLING_NAME = /\b(snai|sisal|lottomatica|gamenet|goldbet|eurobet|maxbet|betflag|planetwin|bet\d*|poker\w*|scommesse|slots?|vlt|bingo|casin[oò]|777|paris sportifs|pmu|tabacchi)\b/i;
+
+// Categories sure enough to keep a venue with no phone (it can still be visited or searched).
+const MACHINE_CATEGORY = /arcade|bowling|game cent(er|re)|gaming cent(er|re)/i;
+// Public playgrounds, tagged "Amusement center" on Maps: not businesses.
+const PUBLIC_PLAYGROUND = /\b(area|parco|aree) giochi\b|playground|aire de jeux|giardin/i;
 
 /** The phone number Maps gave for a lead, kept in its notes ("phone +39 …"). */
 export function phoneOf(notes: string | undefined): string | null {
@@ -21,15 +26,17 @@ export function phoneOf(notes: string | undefined): string | null {
 
 /**
  * A lead to check by phone: no website, and nothing confirmed what it is, so the AI verdict rests on
- * the name and the Google category only. Flagged only when one call can settle it: a play venue (or
- * unknown category) with a phone number. Not flagged: a lead ruled out for a real reason, a hotel or
- * shop, a betting hall, or a place with no phone (public playgrounds: 267 of 324 on Nov 30, 2026).
+ * the name and the Google category only. Flagged: a play venue (or unknown category) with a phone
+ * number, or an arcade, bowling or game center even without one. Not flagged: a lead ruled out for a
+ * real reason, a hotel or shop, a betting hall, a public playground, or another place with no phone
+ * (324 flagged before these rules on Nov 30, 2026, mostly public playgrounds).
  */
 export function needsCheck(lead: Pick<LeadResult, "input" | "status" | "verdict" | "icpExplanation">): boolean {
   if (lead.status !== "done" || (lead.verdict !== "BORDERLINE" && lead.verdict !== "DISQUALIFY")) return false;
   if (lead.input.url?.trim()) return false;
-  if (!phoneOf(lead.input.notes) || GAMBLING_NAME.test(lead.input.name)) return false;
   const category = lead.input.category?.trim() ?? "";
+  if (GAMBLING_NAME.test(lead.input.name) || PUBLIC_PLAYGROUND.test(lead.input.name)) return false;
+  if (!phoneOf(lead.input.notes) && !MACHINE_CATEGORY.test(category)) return false;
   if (category && !isPlayVenue(category)) return false;
   const why = lead.icpExplanation ?? "";
   return why.includes(SCORED_FROM_EVIDENCE) && !RULED_OUT.test(why);
