@@ -18,6 +18,16 @@ const STATUS_FILL: Partial<Record<VenueStatus, { bg: string; fg: string }>> = {
   FAILED: { bg: "FFF3F4F6", fg: "FF6B7280" },
 };
 
+export const TO_CHECK_LABEL = "To check (no website)";
+const TO_CHECK_FILL = { bg: "FFEDE9FE", fg: "FF5B21B6" };
+const TO_CHECK_ACTION = "No website: the AI could not confirm what it is. Check by phone or on Google Maps (photos, reviews).";
+
+/** Qualify first, then the venues to check by hand, then the rest; best score first in each. */
+export function exportRank(v: { toCheck?: boolean; verdict: string | null; status: string }): number {
+  if (v.toCheck && v.status !== "CLIENT") return 1;
+  return v.verdict === "QUALIFY" ? 0 : 2;
+}
+
 function day(iso: string | null): string {
   return iso ? iso.slice(0, 10) : "";
 }
@@ -46,24 +56,28 @@ export async function exportVenuesXlsx(venues: OverviewVenue[], title: string): 
     { header: "Open in RECON", key: "open", width: 16 },
   ];
 
-  const sorted = [...venues].sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || a.name.localeCompare(b.name));
+  const sorted = [...venues].sort((a, b) =>
+    exportRank(a) - exportRank(b) || (b.score ?? -1) - (a.score ?? -1) || a.name.localeCompare(b.name));
   for (const v of sorted) {
+    const toCheck = exportRank(v) === 1;
     const row = ws.addRow({
       name: v.name,
-      status: STATUS_LABEL[v.status],
+      status: toCheck ? TO_CHECK_LABEL : STATUS_LABEL[v.status],
       score: v.score ?? "",
       country: v.country,
       address: v.address ?? "",
       phone: v.phone ?? "",
       url: v.url ? { text: v.url, hyperlink: v.url } : "",
-      action: v.recommendedAction ?? (v.status === "FAILED" ? v.error ?? "" : ""),
+      action: toCheck
+        ? [TO_CHECK_ACTION, v.recommendedAction].filter(Boolean).join("\n")
+        : v.recommendedAction ?? (v.status === "FAILED" ? v.error ?? "" : ""),
       icp: v.icp,
       operator: v.tigapoOperator ?? "",
       lastAt: day(v.lastAt),
       runs: v.runs,
       open: { text: "Open", hyperlink: `${origin}/qualify?batch=${v.batchId}` },
     });
-    const fill = STATUS_FILL[v.status];
+    const fill = toCheck ? TO_CHECK_FILL : STATUS_FILL[v.status];
     if (fill) {
       const cell = row.getCell("status");
       cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: fill.bg } };

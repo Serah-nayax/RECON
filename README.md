@@ -23,7 +23,7 @@ After pulling new code: `start-recon.cmd rebuild`.
 
 - Google Maps: $0 (RECON reads the public pages, no paid API).
 - Database: Neon free plan.
-- AI: about $2 per 1,000 leads (IT budget: $30 a month).
+- AI: about $3.60 per 1,000 leads, measured on 1,500 leads in Nov 2026 (IT budget: $30 a month).
 
 A hand check in Santa Rosa found about 6 correct verdicts out of 10, and no real arcade was missed: the search collects widely and the qualification filters.
 

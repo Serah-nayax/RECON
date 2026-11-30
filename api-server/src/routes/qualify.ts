@@ -11,6 +11,7 @@ import { listMapsJobs } from "../lib/maps/mapsStore.js";
 import { findTigapoLocations } from "../lib/tigapoLocations.js";
 import type { QualifyBatch } from "../lib/qualify/qualifyStore.js";
 import { getQualifyOverview } from "../lib/qualify/overview.js";
+import { needsCheck } from "../lib/qualify/toCheck.js";
 import { gzipSync } from "node:zlib";
 
 /**
@@ -166,7 +167,7 @@ router.get("/qualify/:batchId", (req, res) => {
   const tigapo = findTigapoLocations(
     batch.leads.map((lead) => ({ name: lead.input.name, lat: lead.input.lat, lng: lead.input.lng, city: lead.input.city })),
   );
-  const leads = batch.leads.map((lead, i) => ({ ...lead, tigapo: tigapo[i] }));
+  const leads = batch.leads.map((lead, i) => ({ ...lead, tigapo: tigapo[i], toCheck: needsCheck(lead) }));
   res.json({ ...batch, leads, usage: summarizeUsage(batch.leads) });
 });
 

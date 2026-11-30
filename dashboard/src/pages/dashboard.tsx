@@ -188,6 +188,11 @@ function VenueTable({ venues, view, setView, filters }: {
                   <Link href={`/qualify?batch=${v.batchId}`} className="font-medium hover:text-primary hover:underline">{v.name}</Link>
                   <p className="text-xs text-muted-foreground truncate" title={v.address ?? ""}>{v.country}{v.address ? ` · ${v.address}` : ""}</p>
                   {v.tigapoOperator && <p className="text-[11px] text-muted-foreground">Tigapo: {v.tigapoOperator}</p>}
+                  {v.toCheck && v.status !== "CLIENT" && (
+                    <span className="mt-1 inline-block rounded-full border border-violet-300 bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-800 dark:border-violet-800 dark:bg-violet-950 dark:text-violet-200" title="No website: the AI could not confirm what it is. Check by phone or on Google Maps.">
+                      To check · no website
+                    </span>
+                  )}
                 </td>
                 <td className="py-3 pr-3"><ScoreCell score={v.score} status={v.status} /></td>
                 {showStatus && <td className="py-3 pr-3"><StatusBadge status={v.status} /></td>}

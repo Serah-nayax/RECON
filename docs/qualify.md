@@ -19,6 +19,8 @@ Verdicts are stable: each lead gets 2 opinions, plus a 3rd if they disagree. Onl
 
 For leads worth contacting, the AI also writes sales notes: pitch angle, opening hook, next action.
 
+**To check (no website):** a place with no website whose type nothing could confirm (only its name and Google category) is marked **To check**. It is not flagged when it was ruled out for a real reason (wrong kind of business, a disqualifying signal). In both Excel files it sits between Qualify and Borderline, in violet, with "check by phone or on Google Maps". The AI verdict itself is kept.
+
 ## Export
 
 The Excel file holds score, verdict, venue type, estimated machines, payment system, competitor, contacts and sales notes.
@@ -27,7 +29,7 @@ Leads that are already Tigapo locations get the same **Tigapo** badge as on Maps
 
 ## Dashboard
 
-The **Dashboard** page (top right) shows every venue qualified so far, counted once: a venue qualified again, or found in two searches, shows only its latest result.
+The **Dashboard** page (top right) shows every venue qualified so far, counted once: a venue qualified again, or found in two searches, shows only its latest result. Venues to check by hand carry a "To check · no website" tag.
 
 - 4 tiles: Qualify (to contact), Borderline (to check), Tigapo client, Disqualify, each with the venues added this week. A click shows that list.
 - The venue list, best score first: search box, **Country** and **Profile** filters, **All** and **Not scored** links, and an **Excel** button that downloads the rows shown. Venues scored with an ICP that was later deleted are counted under the closest current ICP.
@@ -42,4 +44,4 @@ An ICP describes the customers you want: who they are, what makes a good lead, w
 
 ## Cost
 
-About $2 per 1,000 leads. The Qualify page shows the AI cost of the batch and of the month.
+About $3.60 per 1,000 leads (about 3 AI calls per lead: 2 opinions, a 3rd when they disagree). The Qualify page shows the AI cost of the batch and of the month.

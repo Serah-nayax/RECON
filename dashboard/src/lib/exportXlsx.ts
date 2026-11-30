@@ -16,6 +16,7 @@ const C = {
   qualifyBg:    "FFD1FAE5", qualifyFg:    "FF065F46",
   borderlineBg: "FFFEF3C7", borderlineFg: "FF92400E",
   disqualifyBg: "FFFEE2E2", disqualifyFg: "FF991B1B",
+  toCheckBg:    "FFEDE9FE", toCheckFg:    "FF5B21B6",
   failedBg:     "FFF3F4F6", failedFg:     "FF6B7280",
   pendingBg:    "FFFFFFFF", pendingFg:    "FF6B7280",
   // Accents
@@ -32,8 +33,9 @@ function solidFill(argb: string): ExcelJS.Fill {
   return { type: "pattern", pattern: "solid", fgColor: { argb } };
 }
 
-function verdictColors(verdict: string | null, status: string) {
+function verdictColors(verdict: string | null, status: string, toCheck?: boolean) {
   if (status === "failed")          return { bg: C.failedBg,     fg: C.failedFg };
+  if (toCheck)                      return { bg: C.toCheckBg,    fg: C.toCheckFg };
   if (verdict === "QUALIFY")        return { bg: C.qualifyBg,    fg: C.qualifyFg };
   if (verdict === "BORDERLINE")     return { bg: C.borderlineBg, fg: C.borderlineFg };
   if (verdict === "DISQUALIFY")     return { bg: C.disqualifyBg, fg: C.disqualifyFg };
@@ -129,9 +131,11 @@ export async function exportXlsx(batch: QualifyBatch) {
   wb.created  = new Date();
   wb.modified = new Date();
 
-  const VERDICT_ORDER: Record<string, number> = { QUALIFY: 0, BORDERLINE: 1, DISQUALIFY: 2 };
+  // Venues to check by hand (no website) sit between Qualify and Borderline.
+  const VERDICT_ORDER: Record<string, number> = { QUALIFY: 0, BORDERLINE: 2, DISQUALIFY: 3 };
+  const order = (l: LeadResult) => (l.toCheck ? 1 : VERDICT_ORDER[l.verdict ?? ""] ?? 4);
   const sorted = [...batch.leads].sort((a, b) => {
-    const vo = (VERDICT_ORDER[a.verdict ?? ""] ?? 3) - (VERDICT_ORDER[b.verdict ?? ""] ?? 3);
+    const vo = order(a) - order(b);
     return vo !== 0 ? vo : (b.score ?? -1) - (a.score ?? -1);
   });
 
@@ -187,7 +191,7 @@ export async function exportXlsx(batch: QualifyBatch) {
 
   // ── Data rows (start at row 3) ───────────────────────────────────────────────
   sorted.forEach((lead: LeadResult, rowIdx: number) => {
-    const { bg, fg } = verdictColors(lead.verdict, lead.status);
+    const { bg, fg } = verdictColors(lead.verdict, lead.status, lead.toCheck);
     const vi  = lead.venueIntel;
     const oi  = lead.outreachIntel;
     const boolCell = (v: boolean | undefined) => v === undefined ? "" : v ? "Yes" : "No";
@@ -205,7 +209,7 @@ export async function exportXlsx(batch: QualifyBatch) {
       tigapo:           lead.tigapo ? tigapoText(lead.tigapo) : "",
       score:            lead.score             ?? "",
       scoreBand:        scoreBand(lead.score),
-      verdict:          lead.verdict           ?? (lead.status === "failed" ? "FAILED" : "—"),
+      verdict:          lead.toCheck ? "TO CHECK" : lead.verdict ?? (lead.status === "failed" ? "FAILED" : "—"),
       profile:          (lead.profile ?? batchProfile).replace(/^(Nayax \/ )?Tigapo — /, ""),
       icpNotes:         lead.icpExplanation    ?? "",
       keySignals:       lead.keySignals.join("\n• ").replace(/^/, lead.keySignals.length ? "• " : ""),
@@ -223,7 +227,7 @@ export async function exportXlsx(batch: QualifyBatch) {
       hasFnB:           boolCell(vi?.hasFoodBeverage),
       hasPartyRooms:    boolCell(vi?.hasPartyRooms),
       isChain:          vi?.isChain && vi.chainName ? `Yes — ${vi.chainName}` : boolCell(vi?.isChain),
-      nextAction:       lead.recommendedAction ?? "",
+      nextAction:       [lead.toCheck ? "No website: the AI could not confirm what it is. Check by phone or on Google Maps (photos, reviews)." : "", lead.recommendedAction ?? ""].filter(Boolean).join("\n"),
       reviewPlatforms:  (lead.sourceSummary?.reviews ?? []).map(r => r.platform).join(", "),
       socialProfiles:   (lead.sourceSummary?.socials  ?? []).map(s => s.platform).join(", "),
       pagesCrawled:     lead.crawledPages,
@@ -289,8 +293,9 @@ export async function exportXlsx(batch: QualifyBatch) {
   ];
 
   const qualify    = sorted.filter(l => l.verdict === "QUALIFY").length;
-  const borderline = sorted.filter(l => l.verdict === "BORDERLINE").length;
-  const disqualify = sorted.filter(l => l.verdict === "DISQUALIFY").length;
+  const toCheck    = sorted.filter(l => l.toCheck).length;
+  const borderline = sorted.filter(l => l.verdict === "BORDERLINE" && !l.toCheck).length;
+  const disqualify = sorted.filter(l => l.verdict === "DISQUALIFY" && !l.toCheck).length;
   const failed     = sorted.filter(l => l.status  === "failed").length;
   const total      = sorted.length;
   const scored     = sorted.filter(l => l.score !== null);
@@ -357,6 +362,8 @@ export async function exportXlsx(batch: QualifyBatch) {
   addSumRow("RESULTS BREAKDOWN", "", "", { sectionRow: true });
   addSumRow("✓  Qualify",     qualify,     `${pct(qualify, total)} of total`,
     { bgValue: C.qualifyBg, fgValue: C.qualifyFg, boldValue: true, boldLabel: true });
+  addSumRow("?  To check (no website)", toCheck, `${pct(toCheck, total)} of total`,
+    { bgValue: C.toCheckBg, fgValue: C.toCheckFg, boldValue: true, boldLabel: true });
   addSumRow("~  Borderline",  borderline,  `${pct(borderline, total)} of total`,
     { bgValue: C.borderlineBg, fgValue: C.borderlineFg, boldValue: true, boldLabel: true });
   addSumRow("✗  Disqualify",  disqualify,  `${pct(disqualify, total)} of total`,

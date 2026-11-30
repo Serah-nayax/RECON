@@ -5,6 +5,7 @@ import { listBatches, type LeadResult, type QualifyBatch } from "./qualifyStore.
 import { summarizeByMonth, summarizeUsage, type MonthUsage, type UsageSummary } from "./aiUsage.js";
 import { findTigapoLocations } from "../tigapoLocations.js";
 import { ALL_PROFILES, listIcps } from "../icpStore.js";
+import { needsCheck } from "./toCheck.js";
 
 export type VenueStatus = "CLIENT" | "QUALIFY" | "BORDERLINE" | "DISQUALIFY" | "FAILED" | "PENDING";
 
@@ -31,6 +32,8 @@ export interface OverviewVenue {
   runs: number;
   verdictChanged: boolean;
   tigapoOperator: string | null;
+  /** No website and nothing confirmed what it is: a person checks it (see toCheck.ts). */
+  toCheck: boolean;
   /** Why it is not scored (FAILED only). */
   error: string | null;
 }
@@ -218,6 +221,7 @@ function buildVenues(): { venues: OverviewVenue[]; attempts: number } {
       runs: scored.length,
       verdictChanged: new Set(scored.map((a) => a.lead.verdict)).size > 1,
       tigapoOperator: null,
+      toCheck: latestScored ? needsCheck(lead) : false,
       error: status === "FAILED" ? lead.error : null,
     });
     gps.push({ lat: lead.input.lat, lng: lead.input.lng });

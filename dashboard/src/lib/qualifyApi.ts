@@ -162,6 +162,8 @@ export interface LeadResult {
   aiUsage?: AiUsage | null;
   /** The Tigapo location this lead already is, if any (only a flag). */
   tigapo?: TigapoMatch | null;
+  /** No website and nothing confirmed what it is: to check by hand. */
+  toCheck?: boolean;
 }
 
 export interface AiUsage {
@@ -310,6 +312,8 @@ export interface OverviewVenue {
   runs: number;
   verdictChanged: boolean;
   tigapoOperator: string | null;
+  /** No website and nothing confirmed what it is: to check by hand. */
+  toCheck?: boolean;
   error: string | null;
 }
 
