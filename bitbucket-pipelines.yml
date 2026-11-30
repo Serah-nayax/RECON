@@ -22,6 +22,29 @@ definitions:
     docker:
       memory: 3072
   steps:
+    # Manual (Run pipeline > diagnose-dev): shows RECON's state without deploying anything.
+    - step: &diagnose
+        name: Show RECON state on dev (no deploy)
+        oidc: true
+        script:
+          - apt-get update -qq && apt-get install -y -qq unzip curl > /dev/null
+          - curl -sSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
+          - unzip -q /tmp/awscliv2.zip -d /tmp && /tmp/aws/install --update
+          - curl -sSLo /usr/local/bin/kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION:-v1.31.0}/bin/linux/amd64/kubectl"
+          - chmod +x /usr/local/bin/kubectl
+          - export AWS_WEB_IDENTITY_TOKEN_FILE=$(mktemp)
+          - echo "$BITBUCKET_STEP_OIDC_TOKEN" > "$AWS_WEB_IDENTITY_TOKEN_FILE"
+          - aws eks update-kubeconfig --region "$AWS_DEFAULT_REGION" --name "$EKS_CLUSTER_NAME"
+          # RECON's state: copies, limits and probes, why it last stopped (OOMKilled...), memory now, last logs.
+          - &recon-diagnose >-
+            kubectl -n "$K8S_NAMESPACE" get "deployment/$K8S_DEPLOYMENT" -o wide || true;
+            kubectl -n "$K8S_NAMESPACE" get pods -l app=recon -o wide || true;
+            kubectl -n "$K8S_NAMESPACE" describe pods -l app=recon | sed -n '/^Containers:/,/^Conditions:/p;/^Events:/,$p' || true;
+            kubectl -n "$K8S_NAMESPACE" top pod -l app=recon || true;
+            kubectl -n "$K8S_NAMESPACE" logs -l app=recon --tail=150 || true;
+            kubectl -n "$K8S_NAMESPACE" logs -l app=recon --previous --tail=80 || true
+        after-script:
+          - rm -f "$HOME/.kube/config"
     - step: &build-push-deploy
         name: Build, push and deploy RECON to dev
         size: 2x
@@ -47,10 +70,8 @@ definitions:
           # Roll out the new image on the dev cluster
           - aws eks update-kubeconfig --region "$AWS_DEFAULT_REGION" --name "$EKS_CLUSTER_NAME"
           - export DEPLOY_IMAGE="$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
-          # What runs before the deploy (shown in the pipeline log): copies, autoscaler, pods.
-          - kubectl -n "$K8S_NAMESPACE" get "deployment/$K8S_DEPLOYMENT" -o wide || true
-          - kubectl -n "$K8S_NAMESPACE" get hpa || true
-          - kubectl -n "$K8S_NAMESPACE" get pods -o wide || true
+          # State of RECON before the deploy (shown in the pipeline log): copies, memory, restarts, last logs.
+          - *recon-diagnose
           # RECON keeps searches and qualifications in memory and runs them itself: it must run as ONE copy.
           # With two, a search started on one copy is missing from the other's list, and both resume the
           # same work after a restart. "Recreate" stops the old copy before the new one starts, for the same reason.
@@ -67,3 +88,5 @@ pipelines:
   custom:
     deploy-dev:
       - step: *build-push-deploy
+    diagnose-dev:
+      - step: *diagnose
