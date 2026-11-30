@@ -1,0 +1,33 @@
+{
+  "spec": {
+    "template": {
+      "metadata": {
+        "annotations": {
+          "karpenter.sh/do-not-disrupt": "true",
+          "cluster-autoscaler.kubernetes.io/safe-to-evict": "false"
+        }
+      },
+      "spec": {
+        "containers": [
+          {
+            "name": "__CONTAINER__",
+            "image": "__IMAGE__",
+            "resources": { "requests": { "memory": "1Gi", "ephemeral-storage": "1Gi" } },
+            "startupProbe": {
+              "httpGet": { "path": "/recon/api/healthz", "port": 8080 },
+              "periodSeconds": 10, "timeoutSeconds": 5, "failureThreshold": 60
+            },
+            "readinessProbe": {
+              "httpGet": { "path": "/recon/api/healthz", "port": 8080 },
+              "periodSeconds": 10, "timeoutSeconds": 5, "failureThreshold": 3
+            },
+            "livenessProbe": {
+              "httpGet": { "path": "/recon/api/healthz", "port": 8080 },
+              "periodSeconds": 30, "timeoutSeconds": 10, "failureThreshold": 4
+            }
+          }
+        ]
+      }
+    }
+  }
+}

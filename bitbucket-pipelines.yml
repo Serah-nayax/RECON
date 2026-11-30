@@ -89,7 +89,10 @@ definitions:
             else echo "RECON keys unchanged (the 4 RECON_* secured variables are not all set)"; fi
           # New image, and room reserved on the node's disk: with none reserved, RECON was the first copy evicted
           # when the node ran low on disk (Chromium and the data it loads use ~250 MB).
-          - kubectl -n "$K8S_NAMESPACE" patch "deployment/$K8S_DEPLOYMENT" -p "{\"spec\":{\"template\":{\"spec\":{\"containers\":[{\"name\":\"$K8S_CONTAINER\",\"image\":\"$DEPLOY_IMAGE\",\"resources\":{\"requests\":{\"memory\":\"1Gi\",\"ephemeral-storage\":\"1Gi\"}}}]}}}}"
+          # Also (scripts/k8s-recon-patch.json): the autoscaler must not move RECON to another node to save money
+          # (each move cut it for minutes), traffic only once it answers, and a restart when it stays frozen 2 min.
+          - sed -e "s|__IMAGE__|$DEPLOY_IMAGE|" -e "s|__CONTAINER__|$K8S_CONTAINER|" scripts/k8s-recon-patch.json > /tmp/recon-patch.json
+          - kubectl -n "$K8S_NAMESPACE" patch "deployment/$K8S_DEPLOYMENT" --patch-file /tmp/recon-patch.json
           - kubectl -n "$K8S_NAMESPACE" rollout status "deployment/$K8S_DEPLOYMENT" --timeout=10m
         after-script:
           - rm -f "$HOME/.kube/config"

@@ -10,8 +10,17 @@ import { Qualify } from "@/pages/qualify";
 import Settings from "@/pages/settings";
 import { MapsSearch } from "@/pages/maps";
 import { Layout } from "@/components/layout";
+import { isRestarting } from "@/lib/serverFetch";
 
-const queryClient = new QueryClient();
+// While RECON restarts (deploy, cluster node change), pages keep retrying for ~2 min instead of failing at once.
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: (count, err) => (isRestarting(err) ? count < 24 : count < 3),
+      retryDelay: (count, err) => (isRestarting(err) ? 5000 : Math.min(1000 * 2 ** count, 30_000)),
+    },
+  },
+});
 
 function Router() {
   return (

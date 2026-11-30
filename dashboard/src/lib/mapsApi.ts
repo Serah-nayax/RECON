@@ -1,8 +1,9 @@
 import { getCrawlerApiKey } from "./crawlerAuth";
 import { apiPath } from "./apiPath";
+import { serverFetch } from "./serverFetch";
 
 async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(apiPath(path), {
+  const res = await serverFetch(apiPath(path), {
     ...options,
     headers: {
       "Content-Type": "application/json",
