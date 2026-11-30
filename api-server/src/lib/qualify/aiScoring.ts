@@ -139,51 +139,6 @@ Write the sales notes for this lead. Return ONLY the JSON.`,
   };
 }
 
-/** Profile keys in the routing answer: "p1", "p2"… in the order of the list given. */
-const profileKey = (index: number) => `p${index + 1}`;
-
-/**
- * "All profiles" mode: which profile a lead belongs to, asked before the scoring. The profiles
- * describe operating models that exclude each other (a staffed FEC, an operator placing machines
- * in other venues, a self-service corner in a host venue, an adult barcade), so a lead has one.
- * Same instructions for every lead of the batch (cached); only the lead changes.
- */
-export function buildProfilePrompt(icps: IcpConfig[], leadContext: string): AiPrompt {
-  const profiles = icps.map((icp, i) => `${profileKey(i)}. ${icp.name}\n${icp.description}`).join("\n\n");
-  return {
-    instructions: `You sort a company into one of several customer profiles. You do not score it: it is scored
-afterwards with the profile you pick.
-
-PROFILES:
-${profiles}
-
-The lead (its details and crawled website content) is given in the next message.
-
-HOW TO ANSWER
-1. businessType: what this company actually IS, in 2-6 words, judged from the content.
-2. profileReason: one sentence, the fact that decides the profile. The operating model decides:
-   who owns and runs the machines (the venue itself, or a company placing them in other venues),
-   whether play is sold at a staffed counter or self-service, whether it is an adult bar built
-   around the games. The size of the venue does not decide it.
-3. profile: the code of the profile whose target this company is (p1, p2…). If none fits (a shop,
-   an unrelated business), pick the one closest to what it is: its scoring will rule it out.
-
-Return ONLY valid JSON: {"businessType": "<2-6 words>", "profileReason": "<one sentence>", "profile": "p1" | "p2" | ...}`,
-    lead: `${leadContext}\n\nWhich profile does this company belong to? Return ONLY the JSON.`,
-    schema: obj({
-      businessType: str,
-      profileReason: str,
-      profile: { type: "string", enum: icps.map((_, i) => profileKey(i)) },
-    }),
-  };
-}
-
-/** The profile picked in the routing answer, or null when the answer names none. */
-export function readProfile(parsed: any, icps: IcpConfig[]): IcpConfig | null {
-  const i = icps.findIndex((_, j) => profileKey(j) === parsed?.profile);
-  return i >= 0 ? icps[i]! : null;
-}
-
 export interface AiPrompt {
   /** Same for every lead of an ICP: sent first so the AI provider can cache it (prompt caching). */
   instructions: string;

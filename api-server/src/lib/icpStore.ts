@@ -1,7 +1,6 @@
 import { db, icpConfig } from "@workspace/db";
 import { eq, desc, sql } from "drizzle-orm";
 import { randomUUID } from "crypto";
-import { deleteConfig, getConfig, setConfig } from "./configStore.js";
 import { logger } from "./logger.js";
 
 export interface IcpConfig {
@@ -241,39 +240,18 @@ export function getIcp(): IcpConfig {
 }
 
 /**
- * "All profiles" qualification: each lead is first matched to the profile it belongs to, then
- * scored with that profile. One Maps search and one qualification give every kind of prospect
- * (FEC, operators, street route, barcades) instead of one run per profile (Nov 26, 2026).
- * Saved in platform_config; the batch keeps ALL_PROFILES as its ICP, so a resumed batch keeps the mode.
+ * ICP label of old batches made by the removed "All profiles" mode (one profile picked per lead,
+ * Nov 26-30, 2026: unreliable, it misrouted half the leads). Kept only to read those batches.
  */
 export const ALL_PROFILES = "All profiles";
-const ALL_PROFILES_KEY = "qualify_all_profiles";
 
-/** Profiles the AI can pick in "all profiles" mode: an empty one (just created, not filled in) is left out. */
-function routableIcps(): IcpConfig[] {
-  return listIcps().filter((i) => i.isActive || i.description.trim() || i.systemPrompt.trim());
-}
-
-export function qualifyAllProfiles(): boolean {
-  return getConfig(ALL_PROFILES_KEY) === "1" && routableIcps().length > 1;
-}
-
-export async function setQualifyAllProfiles(on: boolean): Promise<void> {
-  if (on) await setConfig(ALL_PROFILES_KEY, "1", "Qualify with all profiles", "qualify");
-  else await deleteConfig(ALL_PROFILES_KEY);
-}
-
-/** What a new qualify batch is scored with: the active ICP's name, or ALL_PROFILES. */
+/** What a new qualify batch is scored with: the active ICP's name. */
 export function qualifyIcpLabel(): string {
-  return qualifyAllProfiles() ? ALL_PROFILES : getIcp().name;
+  return getIcp().name;
 }
 
-/** The ICPs a batch is scored with: every profile in "all profiles" mode, else the active one. */
-export function icpsForBatch(icpSnapshot: string): IcpConfig | IcpConfig[] {
-  if (icpSnapshot === ALL_PROFILES) {
-    const icps = routableIcps();
-    if (icps.length > 1) return icps;
-  }
+/** The ICP a batch is scored with: the active one (also for an old "All profiles" batch resumed). */
+export function icpForBatch(_icpSnapshot: string): IcpConfig {
   return getIcp();
 }
 

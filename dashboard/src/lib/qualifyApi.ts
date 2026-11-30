@@ -213,10 +213,7 @@ export interface QualifyBatch {
 }
 
 export const icpApi = {
-  list: () => apiFetch<{ icps: IcpConfig[]; active: IcpConfig; allProfiles?: boolean }>("/api/icp"),
-  /** "All profiles": each lead is matched to its profile, then scored with it. */
-  setAllProfiles: (on: boolean) =>
-    apiFetch<{ allProfiles: boolean }>("/api/icp/all-profiles", { method: "POST", body: JSON.stringify({ on }) }),
+  list: () => apiFetch<{ icps: IcpConfig[]; active: IcpConfig }>("/api/icp"),
   getActive: () => apiFetch<IcpConfig>("/api/icp/active"),
   getById: (id: string) => apiFetch<IcpConfig>(`/api/icp/${id}`),
   create: (data: Omit<IcpConfig, "id" | "isActive" | "createdAt" | "updatedAt">) =>

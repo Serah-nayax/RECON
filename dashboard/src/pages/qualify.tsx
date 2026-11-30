@@ -1164,7 +1164,7 @@ export function Qualify() {
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
   const { data: icps } = useQuery({ queryKey: ["icps"], queryFn: icpApi.list });
-  const scoringWith = icps ? (icps.allProfiles ? `All ${icps.icps.length} profiles` : icps.active.name.replace(/^(Nayax \/ )?Tigapo — /, "")) : null;
+  const scoringWith = icps ? icps.active.name.replace(/^(Nayax \/ )?Tigapo — /, "") : null;
 
   /** Back to the upload form and the History list. */
   const closeBatch = () => { setActiveBatchId(null); window.history.replaceState(null, "", window.location.pathname); setLeads([]); setParsed(null); setBulkPushStatus("idle"); setVerdictTab("ALL"); setElapsedSeconds(0); };

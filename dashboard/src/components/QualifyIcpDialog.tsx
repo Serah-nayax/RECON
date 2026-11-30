@@ -12,23 +12,15 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 
-/** The "All profiles" choice: the AI picks each lead's profile. */
-export const ALL_PROFILES_CHOICE = "all";
-
 const shortName = (name: string) => name.replace(/^(Nayax \/ )?Tigapo — /, "");
 
 /** Applies the dialog's choice for the whole team, as the ICP page does. */
 export async function applyIcpChoice(choice: string): Promise<void> {
-  if (choice === ALL_PROFILES_CHOICE) {
-    await icpApi.setAllProfiles(true);
-  } else {
-    await icpApi.setAllProfiles(false);
-    await icpApi.activate(choice);
-  }
+  await icpApi.activate(choice);
 }
 
 /**
- * Asked before qualifying: which profile scores these leads (one profile, or all of them).
+ * Asked before qualifying: which profile scores these leads.
  * The current setting is preselected; another pick changes it for the team, as on the ICP page.
  */
 export function QualifyIcpDialog({
@@ -48,7 +40,7 @@ export function QualifyIcpDialog({
 }) {
   const { data } = useQuery({ queryKey: ["icps"], queryFn: icpApi.list, enabled: open });
   const [picked, setPicked] = useState<string | null>(null);
-  const current = data ? (data.allProfiles ? ALL_PROFILES_CHOICE : data.active.id) : null;
+  const current = data ? data.active.id : null;
 
   useEffect(() => {
     if (open) setPicked(null);
@@ -57,12 +49,7 @@ export function QualifyIcpDialog({
   const selected = picked ?? current;
   const changed = selected !== null && selected !== current;
   const options = data
-    ? [
-        ...(data.icps.length > 1
-          ? [{ id: ALL_PROFILES_CHOICE, label: `All ${data.icps.length} profiles`, hint: "The AI picks each lead's profile" }]
-          : []),
-        ...data.icps.map((icp) => ({ id: icp.id, label: shortName(icp.name), hint: "" })),
-      ]
+    ? data.icps.map((icp) => ({ id: icp.id, label: shortName(icp.name), hint: "" }))
     : [];
 
   return (

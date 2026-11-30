@@ -9,8 +9,6 @@ import {
   activateIcp,
   deleteIcp,
   resetIcp,
-  qualifyAllProfiles,
-  setQualifyAllProfiles,
 } from "../lib/icpStore.js";
 
 const router: IRouter = Router();
@@ -35,18 +33,7 @@ function cleanSearchTerms(value: unknown): string[] | null | undefined {
 router.use(apiKeyMiddleware);
 
 router.get("/icp", (_req, res) => {
-  res.json({ icps: listIcps(), active: getIcp(), allProfiles: qualifyAllProfiles() });
-});
-
-/** "All profiles" qualification on or off (see qualifyAllProfiles). */
-router.post("/icp/all-profiles", async (req, res) => {
-  const on = (req.body as { on?: unknown })?.on === true;
-  try {
-    await setQualifyAllProfiles(on);
-    res.json({ allProfiles: qualifyAllProfiles() });
-  } catch {
-    res.status(500).json({ error: "Could not save the qualification mode" });
-  }
+  res.json({ icps: listIcps(), active: getIcp() });
 });
 
 router.post("/icp", async (req, res) => {

@@ -455,18 +455,6 @@ export function IcpSettings() {
     onError: (err: Error) => toast({ title: "Failed", description: err.message, variant: "destructive" }),
   });
 
-  const allProfilesMutation = useMutation({
-    mutationFn: icpApi.setAllProfiles,
-    onSuccess: (res) => {
-      queryClient.invalidateQueries({ queryKey: ["icps"] });
-      toast({
-        title: res.allProfiles ? "All profiles" : "Active profile only",
-        description: res.allProfiles ? "Each lead gets its own profile." : "Leads are scored with the active profile.",
-      });
-    },
-    onError: (err: Error) => toast({ title: "Failed", description: err.message, variant: "destructive" }),
-  });
-
   const deleteMutation = useMutation({
     mutationFn: icpApi.delete,
     onSuccess: () => {
@@ -513,34 +501,6 @@ export function IcpSettings() {
         title="ICP Library"
         description="Who we are looking for."
       />
-
-      {icps.length > 1 && (
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="text-sm text-muted-foreground">Score leads with</span>
-          <div className="inline-flex rounded-lg border bg-muted/30 p-1">
-            {[
-              { on: false, label: `${shortIcpName(active?.name ?? "Active profile")} only`, tip: "Every lead is scored for the active profile" },
-              { on: true, label: `All ${icps.length} profiles`, tip: "The AI picks each lead's profile, then scores it" },
-            ].map((opt) => {
-              const selected = !!data?.allProfiles === opt.on;
-              return (
-                <button
-                  key={String(opt.on)}
-                  title={opt.tip}
-                  disabled={allProfilesMutation.isPending}
-                  onClick={() => !selected && allProfilesMutation.mutate(opt.on)}
-                  className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-                    selected ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-          {allProfilesMutation.isPending && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
-        </div>
-      )}
 
       {showNewForm && (
         <Card className="border-primary/40 bg-primary/5">
@@ -594,11 +554,8 @@ export function IcpSettings() {
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-medium">{shortIcpName(icp.name)}</span>
-                {icp.isActive && !data?.allProfiles && (
+                {icp.isActive && (
                   <span className="shrink-0 text-[10px] font-mono text-emerald-500">Active</span>
-                )}
-                {data?.allProfiles && (
-                  <span className="shrink-0 h-1.5 w-1.5 rounded-full bg-emerald-400" title="Used for scoring (all profiles)" />
                 )}
               </div>
             </button>

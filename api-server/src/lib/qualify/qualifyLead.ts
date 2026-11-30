@@ -11,7 +11,7 @@ import type { LeadInput } from "./qualifyStore.js";
 import type { SocialIntel } from "./socialLinks.js";
 import { logger } from "../logger.js";
 import { canonicalizeLeadUrl, notesForScoring } from "./leadIdentity.js";
-import { buildAiPrompt, buildOutreachPrompt, buildProfilePrompt, readProfile, readAssessment, scoreAssessment, type AiPrompt } from "./aiScoring.js";
+import { buildAiPrompt, buildOutreachPrompt, readAssessment, scoreAssessment, type AiPrompt } from "./aiScoring.js";
 import { askClaude, claudeModel, isClaudeConfigured } from "./claudeClient.js";
 import { emptyUsage, type AiUsage } from "./aiUsage.js";
 
@@ -50,8 +50,6 @@ export interface OutreachIntel {
 export interface QualifyResult {
   score: number;
   verdict: "QUALIFY" | "BORDERLINE" | "DISQUALIFY";
-  /** "All profiles" mode: the profile (ICP name) the lead was matched to and scored with. */
-  profile?: string;
   icpExplanation: string;
   keySignals: string[];
   missingSignals: string[];
@@ -138,7 +136,7 @@ const QUALIFICATION_CACHE_MAX_ENTRIES = 2000;
 
 const qualificationCache = new Map<string, { result: QualifyResult; expiresAt: number }>();
 
-function getQualificationCacheKey(lead: LeadInput, icps: IcpConfig[]): string {
+function getQualificationCacheKey(lead: LeadInput, icp: IcpConfig): string {
   return JSON.stringify([
     lead.url?.trim() ? canonicalizeLeadUrl(lead.url) : "",
     lead.name.trim().toLowerCase(),
@@ -146,7 +144,7 @@ function getQualificationCacheKey(lead: LeadInput, icps: IcpConfig[]): string {
     lead.city?.trim().toLowerCase() ?? "",
     lead.country?.trim().toLowerCase() ?? "",
     lead.notes?.trim().toLowerCase() ?? "",
-    icps.map((icp) => `${icp.id}@${icp.updatedAt}`),
+    `${icp.id}@${icp.updatedAt}`,
   ]);
 }
 
@@ -260,23 +258,15 @@ export class SiteUnreadError extends Error {
   }
 }
 
-/**
- * Qualifies one lead with an ICP, or with a list of profiles ("All profiles" mode): the AI first
- * picks the profile the lead belongs to, then the lead is scored with that profile as usual.
- */
+/** Qualifies one lead with an ICP. */
 export async function qualifyLead(
   lead: LeadInput,
-  icpOrProfiles: IcpConfig | IcpConfig[],
+  icp: IcpConfig,
   onProgress?: (phase: "crawling" | "scoring") => void,
   signal?: AbortSignal,
   options: { deferIfSiteUnread?: boolean } = {},
 ): Promise<QualifyResult> {
-  const profiles = Array.isArray(icpOrProfiles) && icpOrProfiles.length > 1 ? icpOrProfiles : null;
-  // Without the AI (free scoring) nothing picks the profile: the active one scores the lead.
-  let icp: IcpConfig = Array.isArray(icpOrProfiles)
-    ? (icpOrProfiles.find((i) => i.isActive) ?? icpOrProfiles[0]!)
-    : icpOrProfiles;
-  const cacheKey = getQualificationCacheKey(lead, profiles ?? [icp]);
+  const cacheKey = getQualificationCacheKey(lead, icp);
   const cached = readCachedQualification(cacheKey);
   if (cached) {
     logger.info({ lead: lead.name }, "Qualification cache hit");
@@ -365,47 +355,11 @@ export async function qualifyLead(
 
   if (!isClaudeConfigured()) {
     const result = await scoreFree(lead, icp, pages, socialIntel, inferredSource, "no-ai-key");
-    if (profiles) result.profile = icp.name;
     cacheQualification(cacheKey, result, resultCacheTtlMs);
     return result;
   }
 
   const usage = emptyUsage("claude", claudeModel());
-
-  // "All profiles": one call picks the profile, then the lead is scored with it as usual. A failed
-  // pick fails the lead (retried later): scoring it with a guessed profile would look like a real score.
-  let profileReason = "";
-  if (profiles) {
-    const routingPrompt = buildProfilePrompt(profiles, leadContext);
-    try {
-      const picked = await pRetry(
-        async () => {
-          let rawText: string;
-          try {
-            rawText = await requestRawText(routingPrompt, lead.name, usage, signal);
-          } catch (err) {
-            if (signal?.aborted) throw new AbortError(new Error("Qualification cancelled"));
-            if (isRecoverableAiError(err)) throw err;
-            throw new AbortError(err instanceof Error ? err : new Error(String(err)));
-          }
-          const parsed = parseModelJson(rawText);
-          const profile = readProfile(parsed, profiles);
-          if (!profile) throw new Error(`The AI named no profile: ${rawText.slice(0, 200)}`);
-          return { profile, reason: typeof parsed.profileReason === "string" ? parsed.profileReason.trim() : "" };
-        },
-        { retries: 4, minTimeout: 3000, maxTimeout: 30000, factor: 2, randomize: true },
-      );
-      icp = picked.profile;
-      profileReason = picked.reason;
-      logger.info({ lead: lead.name, profile: icp.name, reason: profileReason }, "Profile picked");
-    } catch (error) {
-      if (signal?.aborted) throw new Error("Qualification cancelled");
-      throw withAiUsage(
-        new Error(`Profile could not be picked, retry this lead later: ${error instanceof Error ? error.message : String(error)}`),
-        usage,
-      );
-    }
-  }
 
   const fullPrompt = buildAiPrompt(icp, leadContext);
   // Each opinion's message ends with its own number. Two identical requests sent at the same time
@@ -550,10 +504,7 @@ export async function qualifyLead(
     result = {
       score: scored.score,
       verdict: scored.verdict,
-      ...(profiles ? { profile: icp.name } : {}),
-      icpExplanation: profiles
-        ? `Profile: ${icp.name.replace(/^(Nayax \/ )?Tigapo — /, "")}${profileReason ? ` (${profileReason.replace(/\.$/, "")})` : ""}. ${scored.explanation}`
-        : scored.explanation,
+      icpExplanation: scored.explanation,
       keySignals: scored.keySignals,
       missingSignals: missingSignals.slice(0, 8),
       painPoints: Array.isArray(notes?.painPoints) ? notes.painPoints.slice(0, 4) : [],

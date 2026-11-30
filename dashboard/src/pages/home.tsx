@@ -54,7 +54,7 @@ function Planet() {
 
 export default function Home() {
   const { data: icps } = useQuery({ queryKey: ["icps"], queryFn: icpApi.list, staleTime: 60_000 });
-  const scoringWith = icps ? (icps.allProfiles ? `All ${icps.icps.length} profiles` : icps.active.name.replace(/^(Nayax \/ )?Tigapo — /, "")) : "…";
+  const scoringWith = icps ? icps.active.name.replace(/^(Nayax \/ )?Tigapo — /, "") : "…";
   const { data: jobs } = useQuery({ queryKey: ["maps-jobs"], queryFn: () => mapsApi.listJobs() });
   const { data: batches } = useQuery({ queryKey: ["qualify-batches"], queryFn: qualifyApi.listBatches });
   // Venues counted once (re-runs and the same place in two batches are not added up).

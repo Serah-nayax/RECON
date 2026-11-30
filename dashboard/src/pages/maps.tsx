@@ -805,10 +805,9 @@ export function MapsSearch() {
   });
 
   const { data: icpList } = useQuery({ queryKey: ["icps"], queryFn: icpApi.list, staleTime: 60_000 });
-  // "All profiles" mode: every profile's terms are suggested.
   const suggestedTerms = useMemo(() => {
     if (!icpList) return [];
-    const terms = (icpList.allProfiles ? icpList.icps : [icpList.active]).flatMap((i) => icpSearchTerms(i));
+    const terms = icpSearchTerms(icpList.active);
     return terms.filter((t, k) => terms.findIndex((u) => u.toLowerCase() === t.toLowerCase()) === k);
   }, [icpList]);
 
