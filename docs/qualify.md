@@ -34,13 +34,11 @@ The **Dashboard** page (top right) shows every venue qualified so far, counted o
 - 4 tiles: Qualify (to contact), Borderline (to check), Tigapo client, Disqualify, each with the venues added this week. A click shows that list.
 - The venue list, best score first: score, what the venue is, chain and what it offers (party rooms, food & drink, redemption). Click a venue for its next step, address and contacts. Above it: search box, **Country** and **Profile** filters, **All** and **Not scored** links, and an **Excel** button that downloads the rows shown. Venues scored with an ICP that was later deleted are counted under the closest current ICP.
 
-The spread of scores is on the ICP page.
-
 The home page counts use the same venues.
 
 ## ICPs
 
-An ICP describes the customers you want: who they are, what makes a good lead, what rules one out. One ICP is active at a time for the whole team. It is used by the Qualifier and suggests its search terms on the Maps page. Each ICP's search terms can be changed on the ICP page. The ICP page also shows the **score distribution** (venues per score band), to tune a profile.
+An ICP describes the customers you want: who they are, what makes a good lead, what rules one out. One ICP is active at a time for the whole team. It is used by the Qualifier and suggests its search terms on the Maps page. Each ICP's search terms can be changed on the ICP page.
 
 ## Cost
 
