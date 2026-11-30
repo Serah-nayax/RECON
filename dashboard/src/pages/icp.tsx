@@ -2,7 +2,8 @@ import { useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
-import { icpApi, type IcpConfig } from "@/lib/qualifyApi";
+import { icpApi, overviewApi, type IcpConfig } from "@/lib/qualifyApi";
+import { ScoreChart } from "@/components/score-distribution";
 import { icpSearchTerms } from "@/lib/icpTerms";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -432,6 +433,12 @@ export function IcpSettings() {
     queryFn: icpApi.list,
   });
 
+  const { data: overview } = useQuery({
+    queryKey: ["qualify-overview"],
+    queryFn: overviewApi.get,
+    refetchInterval: 30_000,
+  });
+
   const icps = data?.icps ?? [];
   const active = data?.active;
   const selectedIcp = icps.find((i) => i.id === selectedId) ?? active ?? icps[0] ?? null;
@@ -501,6 +508,8 @@ export function IcpSettings() {
         title="ICP Library"
         description="Who we are looking for."
       />
+
+      {overview && <ScoreChart venues={overview.venues} />}
 
       {showNewForm && (
         <Card className="border-primary/40 bg-primary/5">

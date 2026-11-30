@@ -5,6 +5,7 @@ import { Router, type IRouter } from "express";
 import { apiKeyMiddleware } from "../lib/apiKeyMiddleware.js";
 import {
   createMapsJob,
+  addMapsLeads,
   getMapsJob,
   listMapsJobs,
   updateMapsJob,
@@ -27,6 +28,7 @@ import { type PlaceRelevance } from "../lib/maps/searchProfile.js";
 import { relevanceOf, relevanceTerms } from "../lib/maps/relevance.js";
 import { MAX_JOB_CELLS, startMapsJob } from "../lib/maps/mapsJobRunner.js";
 import { findTigapoLocations } from "../lib/tigapoLocations.js";
+import { markRecentlySearched, placesInSkippedSquares } from "../lib/maps/recentCoverage.js";
 
 const router: IRouter = Router();
 
@@ -141,7 +143,18 @@ router.post("/maps/search", async (req, res) => {
     );
   });
 
-  const activeCells = allCells.filter((c) => c.status !== "skipped");
+  // Re-index cells so indices are sequential across the combined list
+  const indexedCells = allCells.map((c, i) => ({ ...c, index: i }));
+
+  // Squares an earlier search already covered (within 183 days) are skipped, unless the team asks to
+  // search again anyway ("force"). The places the earlier searches found there are added to this
+  // search, so its list (and Qualify All) covers the whole area.
+  const force = body.force === true;
+  const earlierJobs = listMapsJobs();
+  const coverage = force ? { skipped: 0, lastSearchedOn: null } : markRecentlySearched(indexedCells, earlierJobs);
+  const copiedPlaces = coverage.skipped ? placesInSkippedSquares(indexedCells, earlierJobs) : [];
+
+  const activeCells = indexedCells.filter((c) => c.status !== "skipped");
   if (activeCells.length > MAX_CELLS) {
     res.status(400).json({
       error: `Too many grid cells: ${activeCells.length} (max ${MAX_CELLS}). Reduce the number of areas or search terms, or use cell selection to limit the area.`,
@@ -149,16 +162,27 @@ router.post("/maps/search", async (req, res) => {
     return;
   }
 
-  // Re-index cells so indices are sequential across the combined list
-  const indexedCells = allCells.map((c, i) => ({ ...c, index: i }));
-
   const combinedLabel = label || searchTerms.join(", ");
   const combinedLocation = areas.map((a) => a.label).join(", ") || (label ?? "Custom area");
+
+  // Dry run: the same plan, nothing started (the dashboard shows the squares skipped before the launch).
+  if (body.dryRun === true) {
+    res.json({
+      dryRun: true,
+      cellsToSearch: activeCells.length,
+      skippedCells: coverage.skipped,
+      lastSearchedOn: coverage.lastSearchedOn,
+      copiedPlaces: copiedPlaces.length,
+      force,
+    });
+    return;
+  }
 
   const job = createMapsJob(
     { searchTerm: searchTerms[0], scope, location: combinedLocation, selectedFields, label: combinedLabel },
     indexedCells,
   );
+  if (copiedPlaces.length) addMapsLeads(job.jobId, copiedPlaces);
 
   setImmediate(() => startMapsJob(job.jobId));
 
@@ -167,9 +191,14 @@ router.post("/maps/search", async (req, res) => {
     jobIds: [job.jobId],
     status: "pending",
     totalCells: job.totalCells,
+    cellsToSearch: activeCells.length,
+    skippedCells: coverage.skipped,
+    lastSearchedOn: coverage.lastSearchedOn,
+    copiedPlaces: copiedPlaces.length,
+    force,
     jobCount: 1,
     termCount: searchTerms.length,
-    message: `Maps search started. ${job.totalCells} grid cell(s) to process.`,
+    message: `Maps search started. ${activeCells.length} grid cell(s) to process${coverage.skipped ? `, ${coverage.skipped} already searched on ${coverage.lastSearchedOn?.slice(0, 10)} skipped (their ${copiedPlaces.length} places added)` : ""}.`,
   });
 });
 
@@ -237,7 +266,8 @@ function shownLeadCount(job: MapsJob): number {
 router.get("/maps", (_req, res) => {
   const jobs = listMapsJobs().map((job) => {
     const { results: _r, cells: _c, ...rest } = job;
-    return { ...rest, shownLeads: shownLeadCount(job), activeTime: activeSearchTime(job) };
+    const skippedCells = job.cells.filter((c) => c.status === "skipped" && c.skippedReason === "recent").length;
+    return { ...rest, shownLeads: shownLeadCount(job), activeTime: activeSearchTime(job), skippedCells };
   });
   res.json({ jobs });
 });
@@ -253,7 +283,8 @@ router.get("/maps/:jobId", (req, res) => {
   const tigapo = findTigapoLocations(leads);
   const results = leads.map((lead, i) => ({ ...lead, tigapo: tigapo[i] }));
   const shownIds = new Set(results.filter((lead) => lead.relevance !== "offTopic").map((lead) => lead.id));
-  res.json({ ...job, results, activeTime: activeSearchTime(job), termYield:termYield(job, (lead) => shownIds.has(lead.id)) });
+  const skippedCells = job.cells.filter((c) => c.status === "skipped" && c.skippedReason === "recent").length;
+  res.json({ ...job, results, skippedCells, activeTime: activeSearchTime(job), termYield:termYield(job, (lead) => shownIds.has(lead.id)) });
 });
 
 router.post("/maps/:jobId/pause", (req, res) => {

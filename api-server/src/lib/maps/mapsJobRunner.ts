@@ -25,6 +25,7 @@ import {
   takeInterruptedJobIds,
   jobSearchTerms,
   termYield,
+  isCellCounted,
   type MapsJobConfig,
 } from "./mapsStore.js";
 import { relevanceOf, relevanceTerms } from "./relevance.js";
@@ -230,6 +231,8 @@ async function learnJobExpansions(
   const userCells = cells.filter((c) => c.status !== "skipped" && !c.autoTerm);
   const termOf = (c: GridCell) => c.searchTerm || config.searchTerm;
   const learnTerms = [...new Set(userCells.map(termOf))];
+  // Every square already skipped (searched recently): nothing to learn, no browser to start.
+  if (!learnTerms.length) return [];
   const expansions = new Set<string>();
   // The cell nearest the middle of the term's grid: its first results are the best matches.
   const middleCell = (term: string) => {
@@ -379,7 +382,7 @@ function addExpansionCells(jobId: string, cells: GridCell[], expansions: string[
     }
     active += squares.size;
   }
-  updateMapsJob(jobId, { cells, totalCells: active });
+  updateMapsJob(jobId, { cells, totalCells: cells.filter(isCellCounted).length });
 }
 
 // Google never lists more than ~120 places for one search, so a cell that fills its list
@@ -514,7 +517,7 @@ function splitSaturatedCell(
     });
     added.push(index);
   });
-  updateMapsJob(jobId, { cells, totalCells: cells.filter((c) => c.status !== "skipped").length });
+  updateMapsJob(jobId, { cells, totalCells: cells.filter(isCellCounted).length });
   logger.info(
     { jobId, cellIndex, depth: (cell.depth ?? 0) + 1, quarters: added.length },
     "Maps Crawlee: cell list full, searching its quarters",
@@ -1053,7 +1056,7 @@ async function runMapsJob(jobId: string): Promise<void> {
       }
     }
     if (deferred.length) {
-      updateMapsJob(jobId, { cells, totalCells: cells.filter((c) => c.status !== "skipped").length });
+      updateMapsJob(jobId, { cells, totalCells: cells.filter(isCellCounted).length });
       logger.info(
         {
           jobId,

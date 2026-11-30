@@ -64,6 +64,8 @@ export interface MapsLead {
   relevance?: "match" | "other" | "offTopic";
   /** Already a Tigapo location (from the Tigapo exports on the server), or null. */
   tigapo?: TigapoMatch | null;
+  /** Taken from an earlier search: its square was skipped as already searched. */
+  copiedFrom?: { jobId: string; date: string };
 }
 
 export interface TigapoMatch {
@@ -129,8 +131,12 @@ export interface MapsJob {
   cells: GridCell[];
   results: MapsLead[];
   status: "pending" | "running" | "paused" | "done" | "failed";
+  /** Every square, including the skipped ones. */
   totalCells: number;
+  /** Squares searched, plus the skipped ones (counted as done). */
   completedCells: number;
+  /** Squares not searched because an earlier search covered them (skippedReason "recent"). */
+  skippedCells?: number;
   totalLeads: number;
   /** Places in the list (unrelated places left out): job list only. */
   shownLeads?: number;
@@ -158,6 +164,32 @@ export interface MapsSearchRequest {
   selectedFields: MapsField[];
   selectedCellIndices?: number[];
   label?: string;
+  /** Search the squares again even if an earlier search covered them (within 183 days). */
+  force?: boolean;
+  /** Only plan the search: how many squares it would skip. Nothing is started. */
+  dryRun?: boolean;
+}
+
+export interface MapsSearchResponse {
+  jobId: string;
+  status: string;
+  totalCells: number;
+  message: string;
+  cellsToSearch?: number;
+  skippedCells?: number;
+  /** ISO date of the most recent earlier search that covered a skipped square. */
+  lastSearchedOn?: string | null;
+  jobCount?: number;
+}
+
+export interface MapsPlan {
+  dryRun: true;
+  cellsToSearch: number;
+  skippedCells: number;
+  lastSearchedOn: string | null;
+  /** Places the earlier searches found in the skipped squares: added to the new search. */
+  copiedPlaces: number;
+  force: boolean;
 }
 
 export const mapsApi = {
@@ -173,10 +205,10 @@ export const mapsApi = {
       body: JSON.stringify(req),
     }),
   search: (req: MapsSearchRequest) =>
-    apiFetch<{ jobId: string; status: string; totalCells: number; message: string }>(
-      "/api/maps/search",
-      { method: "POST", body: JSON.stringify(req) },
-    ),
+    apiFetch<MapsSearchResponse>("/api/maps/search", { method: "POST", body: JSON.stringify(req) }),
+  /** What a search would do (squares skipped, squares to search): starts nothing. */
+  planSearch: (req: MapsSearchRequest) =>
+    apiFetch<MapsPlan>("/api/maps/search", { method: "POST", body: JSON.stringify({ ...req, dryRun: true }) }),
   getJob: (jobId: string) => apiFetch<MapsJob>(`/api/maps/${jobId}`),
   listJobs: () => apiFetch<{ jobs: Omit<MapsJob, "results" | "cells">[] }>("/api/maps"),
   pause: (jobId: string) =>

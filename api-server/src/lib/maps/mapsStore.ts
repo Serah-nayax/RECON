@@ -155,10 +155,8 @@ export async function initMapsStore(): Promise<void> {
         interruptedJobIds.push(row.jobId);
       }
 
-      const completedCells = healedCells.filter(
-        (c) => c.status === "done" || c.status === "failed",
-      ).length;
-      const totalCells = healedCells.filter((c) => c.status !== "skipped").length;
+      const completedCells = healedCells.filter(isCellFinished).length;
+      const totalCells = healedCells.filter(isCellCounted).length;
 
       // A lead whose details were loading when the server stopped is marked partial. Results of
       // the former "Enrich" button (removed: qualifying is done in the Lead Qualifier) are dropped.
@@ -214,6 +212,19 @@ export async function initMapsStore(): Promise<void> {
   }
 }
 
+/**
+ * Squares in the job's progress: all but those the user left out (status "skipped" with no reason).
+ * Squares skipped because an earlier search covered them (skippedReason "recent") count, as done.
+ */
+export function isCellCounted(c: GridCell): boolean {
+  return c.status !== "skipped" || c.skippedReason === "recent";
+}
+
+/** A square the job is finished with: searched, failed, or skipped as already searched. */
+export function isCellFinished(c: GridCell): boolean {
+  return c.status === "done" || c.status === "failed" || (c.status === "skipped" && c.skippedReason === "recent");
+}
+
 export function createMapsJob(config: MapsJobConfig, cells: GridCell[]): MapsJob {
   const jobId = randomUUID();
   const now = new Date().toISOString();
@@ -223,8 +234,8 @@ export function createMapsJob(config: MapsJobConfig, cells: GridCell[]): MapsJob
     cells,
     results: [],
     status: "pending",
-    totalCells: cells.filter((c) => c.status !== "skipped").length,
-    completedCells: 0,
+    totalCells: cells.filter(isCellCounted).length,
+    completedCells: cells.filter(isCellFinished).length,
     totalLeads: 0,
     error: null,
     createdAt: now,
@@ -387,9 +398,7 @@ export function updateCell(jobId: string, cellIndex: number, updates: Partial<Gr
     updates.status === "failed" ||
     updates.status === "skipped"
   ) {
-    job.completedCells = job.cells.filter(
-      (c) => c.status === "done" || c.status === "failed",
-    ).length;
+    job.completedCells = job.cells.filter(isCellFinished).length;
   }
   job.updatedAt = new Date().toISOString();
   schedulePersist(jobId);

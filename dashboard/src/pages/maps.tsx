@@ -91,8 +91,10 @@ function estimateTimeLeft(job: MapsJob, remaining: number, inStep2: boolean): st
   // Use the measured pace once a few cells are done (capped, since time spent paused
   // also counts as elapsed); before that, assume ~0.75 min per cell (2 cells in parallel).
   const elapsedMins = (Date.now() - new Date(job.createdAt).getTime()) / 60_000;
-  const minsPerCell = job.completedCells >= 2
-    ? Math.min(elapsedMins / job.completedCells, 1.5)
+  // Skipped squares are done at once: they do not show the real pace.
+  const searched = job.completedCells - (job.skippedCells ?? 0);
+  const minsPerCell = searched >= 2
+    ? Math.min(elapsedMins / searched, 1.5)
     : 0.75;
   const mins = Math.ceil(remaining * minsPerCell);
   const hrs = Math.floor(mins / 60);
@@ -319,6 +321,14 @@ function LeadsTable({
                       )}
                       <span className="truncate">{lead.name}</span>
                       {lead.tigapo && <TigapoBadge match={lead.tigapo} />}
+                      {lead.copiedFrom && (
+                        <span
+                          title="Found by an earlier search of this area (this square was not searched again)"
+                          className="shrink-0 text-[11px] text-muted-foreground/80 whitespace-nowrap"
+                        >
+                          found {new Date(lead.copiedFrom.date).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
+                        </span>
+                      )}
                     </div>
                   </td>
                   {cols.map((f) => (
@@ -519,6 +529,7 @@ function JobProgress({ jobId, onBack }: { jobId: string; onBack: () => void }) {
             <StatusBadge status={job.status} />
             <span className="text-xs text-muted-foreground font-mono">
               {job.completedCells}/{job.totalCells} cells · {shownLeads.length.toLocaleString()} leads found
+              {job.skippedCells ? ` · ${job.skippedCells.toLocaleString()} skipped (already searched)` : ""}
             </span>
             {leftOut.length > 0 && (
               <span className="text-xs font-mono text-muted-foreground/70 cursor-help" title={leftOutTitle}>
@@ -797,6 +808,8 @@ export function MapsSearch() {
   const [previewCells, setPreviewCells] = useState<GridCell[]>([]);
   const [selectedCellIndices, setSelectedCellIndices] = useState<Set<number>>(new Set());
   const [previewLoading, setPreviewLoading] = useState(false);
+  /** Search every square again, even those an earlier search covered recently. */
+  const [searchAgain, setSearchAgain] = useState(false);
 
   const { data: jobsData } = useQuery({
     queryKey: ["maps-jobs"],
@@ -827,26 +840,40 @@ export function MapsSearch() {
     selectedCellIndices.size > 0 && selectedCellIndices.size < previewCells.length;
   const cellSelectionIgnored = partialSelection && gridCount > 1;
 
+  const searchRequest = {
+    searchTerms,
+    // Text still in the input (not added with Enter) is searched as typed.
+    areas: pendingAreas.length > 0 ? pendingAreas : undefined,
+    ...(drawnBbox ? { bbox: drawnBbox } : {}),
+    selectedFields: SEARCH_FIELDS,
+    selectedCellIndices:
+      partialSelection && gridCount === 1 ? Array.from(selectedCellIndices) : undefined,
+    label: label.trim() || undefined,
+    force: searchAgain,
+  };
+
+  // What the search would skip: squares an earlier search covered recently. Nothing is started.
+  const planReady = searchTerms.length > 0 && (pendingAreas.length > 0 || !!drawnBbox);
+  const planKey = JSON.stringify({ ...searchRequest, label: undefined });
+  const planQuery = useQuery({
+    queryKey: ["maps-plan", planKey],
+    queryFn: () => mapsApi.planSearch(searchRequest),
+    enabled: planReady,
+    retry: false,
+    staleTime: 60_000,
+  });
+  const plan = planReady ? planQuery.data : undefined;
+
   const searchMut = useMutation({
-    mutationFn: () =>
-      mapsApi.search({
-        searchTerms,
-        // Text still in the input (not added with Enter) is searched as typed.
-        areas: pendingAreas.length > 0 ? pendingAreas : undefined,
-        ...(drawnBbox ? { bbox: drawnBbox } : {}),
-        selectedFields: SEARCH_FIELDS,
-        selectedCellIndices:
-          partialSelection && gridCount === 1 ? Array.from(selectedCellIndices) : undefined,
-        label: label.trim() || undefined,
-      }),
+    mutationFn: () => mapsApi.search(searchRequest),
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["maps-jobs"] });
-      const jobCount = (data as { jobCount?: number }).jobCount ?? 1;
+      const jobCount = data.jobCount ?? 1;
       if (jobCount > 1) {
         toast({ title: `${jobCount} searches queued`, description: data.message });
         setActiveJobId(null);
       } else {
-        toast({ title: "Maps search started", description: `${data.totalCells} grid cell(s) queued` });
+        toast({ title: "Maps search started", description: data.message });
         setActiveJobId(data.jobId);
       }
     },
@@ -1253,6 +1280,29 @@ export function MapsSearch() {
                   appear as they are found, and the search can be paused and resumed at any time.
                 </span>
               </div>
+            )}
+
+            {/* Squares an earlier search already covered (within 183 days): skipped unless the team searches again */}
+            {plan && plan.skippedCells > 0 && !plan.force && (
+              <div className="flex items-start gap-2 text-primary/80 text-xs bg-primary/5 border border-primary/15 rounded-md p-3">
+                <span>
+                  <strong>{plan.skippedCells.toLocaleString()} squares already searched on{" "}
+                  {plan.lastSearchedOn ? new Date(plan.lastSearchedOn).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "an earlier date"}, skipped.</strong>{" "}
+                  Their {plan.copiedPlaces.toLocaleString()} places are added to this search. {plan.cellsToSearch.toLocaleString()} squares will be searched.
+                </span>
+              </div>
+            )}
+            {/* Only useful when squares would be skipped (or to untick it) */}
+            {planReady && ((plan?.skippedCells ?? 0) > 0 || searchAgain) && (
+              <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={searchAgain}
+                  onChange={(e) => setSearchAgain(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-[var(--primary)]"
+                />
+                Search again anyway
+              </label>
             )}
 
             <Button

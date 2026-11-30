@@ -6,6 +6,7 @@
       "dom"
     ],
     "incremental": true,
+    "allowImportingTsExtensions": true,
     "tsBuildInfoFile": ".tsbuildinfo",
     "outDir": "dist",
     "rootDir": "src",

@@ -69,6 +69,10 @@ export interface GridCell {
   splitDeferred?: boolean;
   /** Added by the refinement that follows the quick pass (quarters of full cells, and theirs). */
   refinement?: boolean;
+  /** Why a square is "skipped": "recent" = an earlier search already covered it (see recentCoverage.ts). */
+  skippedReason?: "recent";
+  /** The job that covered a square skipped as "recent". */
+  skippedBy?: string;
 }
 
 /** An area to search: free text, or a suggestion picked in the list (with its OpenStreetMap id). */

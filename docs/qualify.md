@@ -29,17 +29,16 @@ Leads that are already Tigapo locations get the same **Tigapo** badge as on Maps
 
 The **Dashboard** page (top right) shows every venue qualified so far, counted once: a venue qualified again, or found in two searches, shows only its latest result.
 
-- Counts of Qualify, Borderline, Disqualify and Already client; a click opens that list.
-- New venues qualified per week, and the spread of scores.
-- By country and by ICP (click one to filter the page). Venues scored with an ICP that was later deleted are counted under the closest current ICP.
-- AI cost this month and per venue.
-- The venue list by tab (Good fits, Borderline, Already client, Disqualify, Not scored, All), with a search box and an **Excel** button that downloads the rows shown.
+- 4 tiles: Qualify (to contact), Borderline (to check), Tigapo client, Disqualify, each with the venues added this week. A click shows that list.
+- The venue list, best score first: search box, **Country** and **Profile** filters, **All** and **Not scored** links, and an **Excel** button that downloads the rows shown. Venues scored with an ICP that was later deleted are counted under the closest current ICP.
+
+The spread of scores is on the ICP page.
 
 The home page counts use the same venues.
 
 ## ICPs
 
-An ICP describes the customers you want: who they are, what makes a good lead, what rules one out. One ICP is active at a time for the whole team. It is used by the Qualifier and suggests its search terms on the Maps page. Each ICP's search terms can be changed on the ICP page.
+An ICP describes the customers you want: who they are, what makes a good lead, what rules one out. One ICP is active at a time for the whole team. It is used by the Qualifier and suggests its search terms on the Maps page. Each ICP's search terms can be changed on the ICP page. The ICP page also shows the **score distribution** (venues per score band), to tune a profile.
 
 ## Cost
 

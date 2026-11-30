@@ -36,6 +36,8 @@ pnpm --filter @workspace/api-server run build
 PORT=8080 RECON_LOCAL=1 pnpm --filter @workspace/api-server run start
 ```
 
+Tests (no database, no browser): `pnpm --filter @workspace/api-server test`.
+
 ## Troubleshooting
 
 | Problem | Fix |

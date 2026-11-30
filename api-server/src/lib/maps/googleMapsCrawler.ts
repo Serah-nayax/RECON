@@ -38,6 +38,11 @@ export interface MapsLead {
   foundBy?: string;
   /** That cell's index in the job. */
   foundInCell?: number;
+  /**
+   * Taken from an earlier search: the square it is in was skipped as already searched
+   * (see recentCoverage.ts), so the place is added here to keep this search's list complete.
+   */
+  copiedFrom?: { jobId: string; date: string };
 }
 
 /** Extract lat/lng from a Google Maps URL of the form /@lat,lng,zoom */

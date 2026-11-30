@@ -19,6 +19,17 @@ Each term is also searched in the country's language (e.g. "salle d'arcade" in F
 
 Total time depends on the size of the area and the number of search terms (Paris: about 7 minutes in total).
 
+## Areas already searched
+
+A square is not searched twice. Before the start, RECON shows "N squares already searched on <date>, skipped. Their N places are added to this search."
+
+- A square is skipped only when a search for the **same term** (same words; case, accents and spaces aside) covered it **in full** less than 183 days ago. "arcade" does not skip "salle d'arcade".
+- In full means: the search finished, the square was not cut into smaller pieces, not left for later, at most 1° wide, and Google's list was not full. Same rule as FEC.
+- Only arcade / family entertainment terms skip squares. Other terms (bowling…) are always searched.
+- The places found earlier in skipped squares are added to the new search (marked "found <date>"), so its list and **Qualify All** cover the whole area. Places already qualified are not scored again.
+- **Search again anyway** (shown when squares would be skipped): searches every square again.
+- The search card shows "N skipped (already searched)". Skipped squares count as done.
+
 ## Results
 
 Every place found is stored. The list hides only places clearly unrelated to the search (a lawyer named "Arcade", for example). Sorting the rest is the qualification's job.
