@@ -5,7 +5,7 @@ import { listBatches, type LeadResult, type QualifyBatch } from "./qualifyStore.
 import { summarizeByMonth, summarizeUsage, type MonthUsage, type UsageSummary } from "./aiUsage.js";
 import { findTigapoLocations } from "../tigapoLocations.js";
 import { ALL_PROFILES, listIcps } from "../icpStore.js";
-import { needsCheck } from "./toCheck.js";
+import { needsCheck, phoneOf } from "./toCheck.js";
 
 export type VenueStatus = "CLIENT" | "QUALIFY" | "BORDERLINE" | "DISQUALIFY" | "FAILED" | "PENDING";
 
@@ -139,11 +139,6 @@ export function venueKey(name: string, address: string | undefined | null, url: 
 function icpName(batch: QualifyBatch): string {
   const first = (batch.icpSnapshot ?? "").split("\n")[0]?.trim() ?? "";
   return first.replace(/^(Nayax \/ )?Tigapo — /, "") || "Unnamed ICP";
-}
-
-function phoneOf(notes: string | undefined): string | null {
-  const m = notes?.match(/phone\s+(\+?[\d][\d\s().-]{5,})/i);
-  return m ? m[1]!.trim() : null;
 }
 
 const ICP_PREFIX = /^(Example — )?(Nayax \/ )?(Tigapo — )?/;

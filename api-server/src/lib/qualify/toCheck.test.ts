@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { needsCheck } from "./toCheck.ts";
 
 const lead = (over: Partial<Parameters<typeof needsCheck>[0]> & { url?: string }) => ({
-  input: { name: "Game Paradise", url: over.url ?? "" },
+  input: { name: "Game Paradise", url: over.url ?? "", notes: "phone +33 1 23 45 67 89" },
   status: "done" as const,
   verdict: "DISQUALIFY" as const,
   icpExplanation: "Video arcade, website unverified. Score from verified evidence: the machines or games the ICP targets are not shown; 0 of 4 qualify signals confirmed.",
@@ -27,7 +27,7 @@ test("ruled out for a real reason: not flagged", () => {
 });
 
 test("only play venues are flagged: not hotels, shops or B&Bs without a website", () => {
-  const withCategory = (category: string) => lead({ input: { name: "X", url: "", category } });
+  const withCategory = (category: string) => lead({ input: { name: "X", url: "", category, notes: "phone +39 02 123456" } });
   assert.equal(needsCheck(withCategory("Ten Pin Bowling Alley")), true);
   assert.equal(needsCheck(withCategory("Indoor playground")), true);
   assert.equal(needsCheck(withCategory("Amusement center")), true);
@@ -38,6 +38,16 @@ test("only play venues are flagged: not hotels, shops or B&Bs without a website"
   assert.equal(needsCheck(withCategory("Video game store")), false);
   assert.equal(needsCheck(withCategory("Escape room center")), false);
   assert.equal(needsCheck(withCategory("Video game store, Video arcade")), true);
+});
+
+test("no phone to call, or a betting hall: not flagged", () => {
+  const named = (name: string, notes = "phone +39 02 123456") => lead({ input: { name, url: "", category: "Video arcade", notes } });
+  assert.equal(needsCheck(named("Area giochi - Ortica", "")), false);
+  assert.equal(needsCheck(named("Area giochi - Ortica", "Rating 4.2")), false);
+  assert.equal(needsCheck(named("Punto Snai")), false);
+  assert.equal(needsCheck(named("SALA VLT DI YAO")), false);
+  assert.equal(needsCheck(named("Win Point & Sala Slot")), false);
+  assert.equal(needsCheck(named("Fec S.r.l.")), true);
 });
 
 test("old explanation without the reasons: not flagged", () => {
