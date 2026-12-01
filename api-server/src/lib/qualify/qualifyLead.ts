@@ -5,6 +5,7 @@ import type { PageData } from "./websiteCrawler.js";
 import { crawlSite } from "./websiteCrawler.js";
 import { extractReviewLinks } from "./reviewLinks.js";
 import { extractSocialLinks } from "./socialLinks.js";
+import { isOwnWebsite } from "./toCheck.js";
 import type { ReviewAnalysis, CompetitorAnalysis } from "./qualifyStore.js";
 import type { IcpConfig } from "../icpStore.js";
 import type { LeadInput } from "./qualifyStore.js";
@@ -266,6 +267,8 @@ export async function qualifyLead(
   signal?: AbortSignal,
   options: { deferIfSiteUnread?: boolean } = {},
 ): Promise<QualifyResult> {
+  // A social profile, link page or short link is not the place's site: scored as no website.
+  if (lead.url?.trim() && !isOwnWebsite(lead.url)) lead = { ...lead, url: "" };
   const cacheKey = getQualificationCacheKey(lead, icp);
   const cached = readCachedQualification(cacheKey);
   if (cached) {
@@ -279,7 +282,7 @@ export async function qualifyLead(
 
   // Decision-first crawl: homepage plus the highest-value linked pages. A place Google Maps lists
   // without a website is still scored, from its name, category and notes.
-  const hasWebsite = !!lead.url?.trim();
+  let hasWebsite = !!lead.url?.trim();
   let pages: PageData[] = [];
   if (hasWebsite) {
     // A site that gives nothing is tried again: during a network hiccup (Nov 2026 test), sites
@@ -292,8 +295,14 @@ export async function qualifyLead(
       }
       pages = await crawlSite(lead.url, 1, FAST_CRAWL_PAGE_LIMIT, signal, FAST_CRAWL_DEADLINE_MS);
     }
+    // A site that redirects to a social network or link page has no page of its own.
+    if (pages.length > 0 && pages.every((p) => !isOwnWebsite(p.url))) {
+      pages = [];
+      hasWebsite = false;
+      lead = { ...lead, url: "" };
+    }
     // Checked before any AI call, so a lead put aside costs nothing.
-    if (pages.length === 0 && options.deferIfSiteUnread) throw new SiteUnreadError(lead.url!);
+    if (hasWebsite && pages.length === 0 && options.deferIfSiteUnread) throw new SiteUnreadError(lead.url!);
   }
   // A score made without the lead's own site is kept briefly only, so a retry reads the site again.
   const resultCacheTtlMs = hasWebsite && pages.length === 0 ? UNREAD_SITE_CACHE_TTL_MS : QUALIFICATION_CACHE_TTL_MS;
