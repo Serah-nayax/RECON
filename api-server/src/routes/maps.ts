@@ -11,6 +11,7 @@ import {
   updateMapsJob,
   pauseMapsJob,
   deleteMapsJob,
+  requeueFailedCells,
   termYield,
   activeSearchTime,
   type MapsJob,
@@ -284,7 +285,15 @@ router.get("/maps/:jobId", (req, res) => {
   const results = leads.map((lead, i) => ({ ...lead, tigapo: tigapo[i] }));
   const shownIds = new Set(results.filter((lead) => lead.relevance !== "offTopic").map((lead) => lead.id));
   const skippedCells = job.cells.filter((c) => c.status === "skipped" && c.skippedReason === "recent").length;
-  res.json({ ...job, results, skippedCells, activeTime: activeSearchTime(job), termYield:termYield(job, (lead) => shownIds.has(lead.id)) });
+  // Terms the search stopped because they list mostly unrelated places (see isOffTopicTerm).
+  const stopped = new Map<string, number>();
+  for (const c of job.cells) {
+    if (c.skippedReason !== "offTopicTerm") continue;
+    const term = c.searchTerm || job.config.searchTerm;
+    stopped.set(term, (stopped.get(term) ?? 0) + 1);
+  }
+  const stoppedTerms = [...stopped].map(([term, cells]) => ({ term, cells }));
+  res.json({ ...job, results, skippedCells, stoppedTerms, activeTime: activeSearchTime(job), termYield:termYield(job, (lead) => shownIds.has(lead.id)) });
 });
 
 router.post("/maps/:jobId/pause", (req, res) => {
@@ -409,11 +418,14 @@ router.post("/maps/:jobId/resume", (req, res) => {
     return;
   }
   // A failed search (e.g. a timeout near the end) resumes too: only its cells not done yet run again.
-  if (job.status !== "paused" && job.status !== "failed") {
+  // A finished search resumes when Google refused some of its squares: those run again.
+  const hasRefusedCells = job.cells.some((c) => c.status === "failed");
+  if (job.status !== "paused" && job.status !== "failed" && !(job.status === "done" && hasRefusedCells)) {
     res.status(400).json({ error: "Job is not paused or failed" });
     return;
   }
 
+  requeueFailedCells(job.jobId);
   updateMapsJob(job.jobId, { status: "running", error: null });
 
   setImmediate(() => {

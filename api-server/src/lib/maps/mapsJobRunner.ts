@@ -49,7 +49,7 @@ import {
 } from "./googleMapsCrawler.js";
 import { logger } from "../logger.js";
 import { allowSleep, keepAwake } from "./keepAwake.js";
-import { isOffTopicPlace, isSearchableExpansion, learnExpansions, TOP_RESULTS } from "./searchProfile.js";
+import { isOffTopicPlace, isOffTopicTerm, isSearchableExpansion, learnExpansions, TOP_RESULTS } from "./searchProfile.js";
 
 const NETWORK_POLL_MS = 10_000;
 /**
@@ -67,6 +67,40 @@ const MAPS_CONCURRENCY = (() => {
   return threads >= 8 && memoryGb >= 12 ? 8 : 4;
 })();
 logger.info({ pages: MAPS_CONCURRENCY, threads: availableParallelism(), memoryGb: Math.round(totalmem() / 1024 ** 3) }, "Maps: browser pages per search");
+/** First gap between two squares once Google refuses one, and the longest (see googleRefused). */
+const GOOGLE_GAP_START_MS = 4_000;
+const GOOGLE_GAP_MAX_MS = 60_000;
+/** A 429 ("too many requests"): Google limits the whole connection, so the gap starts wider. */
+const GOOGLE_GAP_RATE_LIMITED_MS = 15_000;
+/**
+ * Squares refused in a row (after all their retries) before the search pauses itself: going on
+ * only marks the rest failed (Sydney: 148 of 176 in a few minutes). Resume searches them again.
+ */
+const MAX_REFUSED_IN_A_ROW = 10;
+const GOOGLE_BLOCK_MESSAGE = "Google is refusing RECON's searches for now (too many requests): the search paused itself. Click Resume later to search the remaining and refused squares again.";
+/**
+ * Longest one square waits for its turn: the wait counts in Crawlee's time for the request
+ * (navigation + handler, 345 s here), so 8 pages queued 30 s apart must still fit.
+ */
+const GOOGLE_WAIT_MAX_MS = 150_000;
+/** Squares a term must have searched before it may be stopped as off-topic (see judgeTerm). */
+const OFF_TOPIC_TERM_MIN_CELLS = 20;
+/** Places after which a term judged on-topic is not judged again. */
+const OFF_TOPIC_TERM_SETTLED_PLACES = 300;
+
+function sleepUnlessAborted(ms: number, signal: AbortSignal): Promise<void> {
+  if (ms <= 0 || signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(done, ms);
+    function done() {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    }
+    signal.addEventListener("abort", done, { once: true });
+  });
+}
+
 /** Skip the map tiles of each cell page (the list is all RECON reads). MAPS_BLOCK_TILES=0 loads them. */
 const BLOCK_MAP_TILES = process.env.MAPS_BLOCK_TILES !== "0";
 const NETWORK_PAUSE_MESSAGE = "Internet connection lost: the search resumes automatically when it is back.";
@@ -396,7 +430,11 @@ const MIN_SPLIT_HALF_DEG = 0.004;
 const MAX_SPLIT_DEPTH = 2;
 /** Half-width (degrees) under which a cell is city-sized: ~10 km wide. */
 const CITY_HALF_DEG = 0.05;
-const MAX_CELLS_WITH_SPLITS = 4000;
+/**
+ * Squares one term may reach with its quarters. Counted per term: a job-wide 4000 was spent long
+ * before the end on a big city (Shanghai, 3 terms × 572 squares: 420 full squares never cut).
+ */
+const MAX_CELLS_PER_TERM_WITH_SPLITS = 4000;
 /** Under Google's limited view: a cell listing this many places likely hides more. */
 const LIMITED_BUSY_CELL_PLACES = 20;
 /** A list this short with no end marker and no further page may be Google's first page only (see the cell handler). */
@@ -420,7 +458,11 @@ function cellNeedsSplit(cell: GridCell, rawPlaces: number, places: number, limit
   // A quarter that found nothing new lists what its parent already listed: its own quarters
   // almost never do better (63 jobs, Nov 2026: 23% of the search time for 1.5% of the places,
   // most of them public playgrounds now hidden). MAPS_SPLIT_EMPTY_QUARTERS=1 cuts them anyway.
-  if ((cell.depth ?? 0) >= 1 && newPlaces === 0 && !SPLIT_EMPTY_QUARTERS) return false;
+  // Only for city-sized cells: a region-sized quarter (Shanghai: 30 km) listing its parent's
+  // places again is still zoomed far out, and Google shows more closer in (Dec 2026: 115 full
+  // quarters of real terms left uncut there).
+  const citySized = (cell.halfDeg ?? 0) <= CITY_HALF_DEG;
+  if (citySized && (cell.depth ?? 0) >= 1 && newPlaces === 0 && !SPLIT_EMPTY_QUARTERS) return false;
   // A full list (100+) means Google cut it: the cell may hide more wherever those places are,
   // unless the map Google showed was nearly empty (Northumberland: 145 listed, none in view,
   // filled from farther away). Paris: counting the view only here dropped 10 of 12 such cuts,
@@ -479,7 +521,9 @@ function splitSaturatedCell(
     .filter(({ lat, lng }) =>
       onArea(cell, { minLat: lat - quarter, maxLat: lat + quarter, minLng: lng - quarter, maxLng: lng + quarter }),
     );
-  if (cells.filter((c) => c.status !== "skipped").length + corners.length > MAX_CELLS_WITH_SPLITS) {
+  const term = cell.searchTerm ?? "";
+  const termCells = cells.filter((c) => c.status !== "skipped" && (c.searchTerm ?? "") === term).length;
+  if (termCells + corners.length > MAX_CELLS_PER_TERM_WITH_SPLITS) {
     // Never silently: the job shows how many full cells could not be searched in detail.
     updateCell(jobId, cellIndex, { splitSkipped: true });
     logger.warn({ jobId, cellIndex }, "Maps Crawlee: cell list full but the cell budget is spent, places may be missing");
@@ -661,6 +705,61 @@ async function runMapsJob(jobId: string): Promise<void> {
 
   // Cells already given their one retry (see failedRequestHandler).
   const retriedCells = new Set<number>();
+  let refusedInARow = 0;
+
+  // Google refuses a session that searches too fast (Sydney, Dec 2026: 148 of 176 squares failed
+  // even after their retries). Each refusal spaces the next squares out (the gap doubles, up to
+  // GOOGLE_GAP_MAX_MS between two squares, whatever the number of pages); each square Google
+  // answers shortens it again, down to none: a search Google never refuses runs at full speed.
+  let googleGapMs = 0;
+  let nextCellAt = 0;
+  const googleRefused = (rateLimited: boolean) => {
+    const before = googleGapMs;
+    const floor = rateLimited ? GOOGLE_GAP_RATE_LIMITED_MS : GOOGLE_GAP_START_MS;
+    googleGapMs = Math.min(Math.max(googleGapMs * 2, floor), GOOGLE_GAP_MAX_MS);
+    if (googleGapMs !== before) logger.warn({ jobId, gapMs: googleGapMs }, "Maps: Google refused a square, slowing down");
+  };
+  const googleAnswered = () => {
+    if (!googleGapMs) return;
+    googleGapMs = googleGapMs * 0.8 < GOOGLE_GAP_START_MS ? 0 : Math.round(googleGapMs * 0.8);
+    if (googleGapMs) return;
+    nextCellAt = 0;
+    logger.info({ jobId }, "Maps: Google answers again, back to full speed");
+  };
+  const waitForGoogle = async () => {
+    if (!googleGapMs) return;
+    const now = Date.now();
+    const at = Math.max(now, Math.min(nextCellAt, now + GOOGLE_WAIT_MAX_MS));
+    nextCellAt = at + googleGapMs;
+    await sleepUnlessAborted(at - now, signal);
+  };
+
+  // Terms stopped because they list mostly unrelated places (see isOffTopicTerm), and the terms
+  // already judged worth searching (judged once).
+  const judgedTerms = new Set<string>();
+  const judgeTerm = (term: string) => {
+    if (judgedTerms.has(term)) return;
+    const termCells = cells.filter((c) => (c.searchTerm || config.searchTerm) === term);
+    const done = termCells.filter((c) => c.status === "done").length;
+    if (done < OFF_TOPIC_TERM_MIN_CELLS || done % 10 !== 0) return;
+    // Never the job's only term: the user asked for those places.
+    if (!cells.some((c) => (c.searchTerm || config.searchTerm) !== term && c.status !== "skipped")) return;
+    const found = getMapsJob(jobId)?.results.filter((lead) => lead.foundBy === term) ?? [];
+    if (!isOffTopicTerm(term, found.map((lead) => lead.category))) {
+      if (found.length >= OFF_TOPIC_TERM_SETTLED_PLACES) judgedTerms.add(term);
+      return;
+    }
+    judgedTerms.add(term);
+    let skipped = 0;
+    termCells.forEach((c) => {
+      c.splitDeferred = undefined;
+      if (c.status !== "pending") return;
+      updateCell(jobId, c.index, { status: "skipped", skippedReason: "offTopicTerm" });
+      skipped++;
+    });
+    updateMapsJob(jobId, { cells, totalCells: cells.filter(isCellCounted).length });
+    logger.warn({ jobId, term, doneCells: done, places: found.length, skipped }, "Maps: term lists mostly unrelated places, its other squares are skipped");
+  };
   let crawler: PlaywrightCrawler;
   crawler = new PlaywrightCrawler(
     {
@@ -696,6 +795,7 @@ async function runMapsJob(jobId: string): Promise<void> {
           const data = request.userData as MapsRequestData;
           // Record Google's search responses from the first byte: they carry phone/website.
           if (data.kind === "cell") {
+            await waitForGoogle();
             collectSearchResponses(page);
             markNavigationStart(page);
           }
@@ -803,6 +903,7 @@ async function runMapsJob(jobId: string): Promise<void> {
         } catch (err) {
           if (!(err instanceof MapsNoResultsError)) throw err;
           updateCell(jobId, i, { status: "done", leadsFound: 0 });
+          googleAnswered();
           logger.info({ jobId, cellIndex: i }, "Maps Crawlee: cell has no results");
           const nextCell = takeNextCellRequest();
           if (nextCell) await addRequests([nextCell], { forefront: true });
@@ -852,6 +953,9 @@ async function runMapsJob(jobId: string): Promise<void> {
         const newMatches = (jobNow?.results ?? []).filter((l) => discoveredIds.has(l.id) && isMatch(l)).length;
         const cellEndedAt = Date.now();
         updateCell(jobId, i, { status: "done", leadsFound: inBounds.length, rawPlaces: leads.length, viewPlaces, matchPlaces, newMatches, pageCutRetried: cellData.pageCutRetried || undefined, newLeads: newInCell + insertedIds.length, limitedView, durationMs: cellEndedAt - cellStartedAt, endedAt: cellEndedAt, phasesMs: lastPhaseTimings(page) ?? undefined });
+        googleAnswered();
+        refusedInARow = 0;
+        judgeTerm(cell.searchTerm || config.searchTerm);
         logger.info(
           {
             jobId,
@@ -878,7 +982,8 @@ async function runMapsJob(jobId: string): Promise<void> {
         // holds fewer places than the list, Google fills the list from farther away (Northumberland
         // arcade: 1.5 km views listing the same 145 places, none in view; 57 cells, 1 new
         // place), so the raw count no longer says the cell hides more.
-        if (cellNeedsSplit(cells[i], leads.length, viewPlaces, limitedView, newInCell + insertedIds.length)) {
+        const termStopped = cells.some((c) => c.skippedReason === "offTopicTerm" && (c.searchTerm || config.searchTerm) === (cell.searchTerm || config.searchTerm));
+        if (!termStopped && cellNeedsSplit(cells[i], leads.length, viewPlaces, limitedView, newInCell + insertedIds.length)) {
           if (DEFER_SPLITS && !refining) {
             // Its places are already stored; the quarters run after the quick pass.
             updateCell(jobId, i, { splitDeferred: true });
@@ -911,8 +1016,13 @@ async function runMapsJob(jobId: string): Promise<void> {
       },
       // Before Crawlee's own retries: when the machine is offline, pause the job instead of
       // retrying into a dead connection (each failed navigation costs navigationTimeoutSecs).
-      async errorHandler() {
-        if (!signal.aborted && !(await networkIsUp())) pauseUntilNetworkReturns(jobId);
+      async errorHandler({ request }, error) {
+        if (signal.aborted) return;
+        if (!(await networkIsUp())) {
+          pauseUntilNetworkReturns(jobId);
+          return;
+        }
+        if ((request.userData as MapsRequestData).kind === "cell") googleRefused(/429/.test(error?.message ?? ""));
       },
       async failedRequestHandler({ request, addRequests }) {
         const data = request.userData as MapsRequestData;
@@ -942,6 +1052,11 @@ async function runMapsJob(jobId: string): Promise<void> {
         } else {
           updateCell(jobId, data.cellIndex, { status: "failed", error });
           logger.warn({ jobId, cellIndex: data.cellIndex, err: error }, "Maps Crawlee: cell failed");
+          if (++refusedInARow >= MAX_REFUSED_IN_A_ROW && pauseMapsJob(jobId)) {
+            updateMapsJob(jobId, { error: GOOGLE_BLOCK_MESSAGE });
+            logger.warn({ jobId, refusedInARow }, "Maps: Google keeps refusing, search paused");
+            return;
+          }
         }
         const nextCell = takeNextCellRequest();
         if (nextCell && !signal.aborted) await addRequests([nextCell], { forefront: true });

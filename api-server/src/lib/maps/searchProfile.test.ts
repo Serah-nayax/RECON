@@ -1,0 +1,46 @@
+// Tests of the off-topic term rule. Run: pnpm --filter @workspace/api-server test
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { isOffTopicTerm, isSearchableExpansion, placeRelevance } from "./searchProfile.ts";
+
+const many = (category: string, n: number) => Array.from({ length: n }, () => category);
+
+test("a term listing gyms only is off-topic", () => {
+  assert.equal(isOffTopicTerm("运动", [...many("Gym", 70), ...many("Fitness center", 20), ...many("Sports complex", 10)]), true);
+});
+
+test("a term listing its venues is kept", () => {
+  assert.equal(isOffTopicTerm("电玩城", [...many("Video arcade", 60), ...many("Gym", 20), ...many("Shopping mall", 20)]), false);
+});
+
+test("a laser tag term with some clinics is kept", () => {
+  assert.equal(isOffTopicTerm("laser tag", [...many("Laser tag center", 30), ...many("Laser hair removal service", 50)]), false);
+});
+
+test("a term naming such places itself is never stopped", () => {
+  assert.equal(isOffTopicTerm("climbing gym", many("Rock climbing gym", 100)), false);
+  assert.equal(isOffTopicTerm("gym", many("Gym", 100)), false);
+});
+
+test("too few places: not judged yet", () => {
+  assert.equal(isOffTopicTerm("健身房", many("Gym", 30)), false);
+});
+
+test("Chinese categories: gyms and generic ones are never learned as extra terms (Shanghai)", () => {
+  assert.equal(isSearchableExpansion("arcade", "健身房"), false);
+  assert.equal(isSearchableExpansion("arcade", "娱乐"), false);
+  assert.equal(isSearchableExpansion("arcade", "儿童娱乐中心"), true);
+  assert.equal(isSearchableExpansion("arcade", "游戏厅"), true);
+});
+
+test("Chinese categories: a gym is hidden, a trampoline park or theme park is not", () => {
+  assert.equal(placeRelevance({ name: "力美健健身房", category: "健身房" }, ["arcade", "电玩城"]), "offTopic");
+  assert.notEqual(placeRelevance({ name: "蹦床乐园", category: "蹦床公园" }, ["trampoline park", "蹦床公园"]), "offTopic");
+  assert.notEqual(placeRelevance({ name: "欢乐谷", category: "主题公园" }, ["arcade"]), "offTopic");
+});
+
+test("a term listing gyms filed in Chinese is off-topic (Shanghai)", () => {
+  // A term the user typed for gyms (健身房) is kept: they asked for them.
+  assert.equal(isOffTopicTerm("健身房", many("健身房", 100)), false);
+  assert.equal(isOffTopicTerm("运动", [...many("健身房", 80), ...many("健身室", 10), ...many("娱乐", 10)]), true);
+});

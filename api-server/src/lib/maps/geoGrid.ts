@@ -69,8 +69,11 @@ export interface GridCell {
   splitDeferred?: boolean;
   /** Added by the refinement that follows the quick pass (quarters of full cells, and theirs). */
   refinement?: boolean;
-  /** Why a square is "skipped": "recent" = an earlier search already covered it (see recentCoverage.ts). */
-  skippedReason?: "recent";
+  /**
+   * Why a square is "skipped": "recent" = an earlier search already covered it (see recentCoverage.ts);
+   * "offTopicTerm" = its term lists mostly unrelated places (see isOffTopicTerm), so it stopped.
+   */
+  skippedReason?: "recent" | "offTopicTerm";
   /** The job that covered a square skipped as "recent". */
   skippedBy?: string;
 }

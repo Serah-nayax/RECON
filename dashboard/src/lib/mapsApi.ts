@@ -137,6 +137,8 @@ export interface MapsJob {
   completedCells: number;
   /** Squares not searched because an earlier search covered them (skippedReason "recent"). */
   skippedCells?: number;
+  /** Terms stopped because they listed mostly unrelated places, with their squares skipped: job page only. */
+  stoppedTerms?: Array<{ term: string; cells: number }>;
   totalLeads: number;
   /** Places in the list (unrelated places left out): job list only. */
   shownLeads?: number;

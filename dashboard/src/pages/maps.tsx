@@ -539,7 +539,7 @@ function JobProgress({ jobId, onBack }: { jobId: string; onBack: () => void }) {
             {failedCells > 0 && (
               <span
                 className="text-xs font-mono text-rose-400/80 bg-rose-500/8 border border-rose-500/20 px-1.5 py-0.5 rounded"
-                title="Google refused these cells even after a retry: rerun the search to cover them"
+                title="Google refused these cells even after a retry: click Resume to search them again (the places found are kept)"
               >
                 {failedCells} cell{failedCells > 1 ? "s" : ""} failed
               </span>
@@ -560,6 +560,15 @@ function JobProgress({ jobId, onBack }: { jobId: string; onBack: () => void }) {
                 quick list ready · refining {refinementLeft} busy cell{refinementLeft > 1 ? "s" : ""}
               </span>
             )}
+            {(job.stoppedTerms ?? []).map(({ term, cells }) => (
+              <span
+                key={term}
+                className="text-xs font-mono text-amber-400/80 bg-amber-500/8 border border-amber-500/20 px-1.5 py-0.5 rounded"
+                title="This term listed mostly places of no interest (gyms, shops, clinics…), so the search stopped it to save time. The places it found stay in the list."
+              >
+                "{term}" stopped: off-topic ({cells} cell{cells > 1 ? "s" : ""} skipped)
+              </span>
+            ))}
             {splitSkippedCells > 0 && (
               <span
                 className="text-xs font-mono text-amber-400/80 bg-amber-500/8 border border-amber-500/20 px-1.5 py-0.5 rounded"
@@ -596,9 +605,10 @@ function JobProgress({ jobId, onBack }: { jobId: string; onBack: () => void }) {
               <Pause className="h-3.5 w-3.5 mr-1.5" /> Pause
             </Button>
           )}
-          {(job.status === "paused" || (job.status === "failed" && job.completedCells < job.totalCells)) && (
+          {(job.status === "paused" || (job.status === "failed" && job.completedCells < job.totalCells) ||
+            (job.status !== "running" && job.status !== "pending" && failedCells > 0)) && (
             <Button variant="outline" size="sm" onClick={() => resumeMut.mutate()} disabled={resumeMut.isPending}
-              title={job.status === "failed" ? "Search again only the areas not done yet; the places found are kept" : undefined}>
+              title={job.status === "paused" ? undefined : "Search again the areas not done yet or refused by Google; the places found are kept"}>
               <Play className="h-3.5 w-3.5 mr-1.5" /> Resume
             </Button>
           )}

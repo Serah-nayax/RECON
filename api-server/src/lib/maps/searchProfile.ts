@@ -24,7 +24,19 @@ const GENERIC_CATEGORIES = new Set([
   // areas), 186 of the job's 677 cells for no venue. "Indoor playground" stays searchable.
   "playground", "city park", "garden", "national park", "nature preserve", "beach", "picnic ground",
   "dog park", "skate park", "shopping mall", "shopping center", "hotel", "community center",
+  // Google's Chinese categories (Shanghai, Dec 2026: 娱乐 "entertainment" ran 212 cells for KTVs and
+  // night clubs of every kind; 旅游胜地 "tourist attraction").
+  "娱乐", "旅游胜地", "公园", "餐厅", "酒吧", "酒店", "商场", "购物中心",
 ]);
+
+/**
+ * Unrelated main categories as Google files them in China, in Chinese whatever the page language
+ * (Shanghai: 5718 places filed 健身房 "gym" came from the learned term 健身房). No word boundaries in
+ * Chinese: parks are matched exactly, since 蹦床公园 is a trampoline park and 主题公园 a theme park.
+ */
+const CJK_UNRELATED = /健身|瑜伽|普拉提|武术|跆拳道|美容|美发|理发|按摩|足浴|足疗|宾馆|酒店|旅馆|公司|办公|银行|医院|诊所|药店|药房|学校|培训|体育馆|游泳|商店|超市|商场|购物中心|^公园$/;
+/** A main category of places of no interest, in English or in Chinese. */
+const isUnrelatedCategory = (c: string) => UNRELATED_CATEGORY.test(c) || CJK_UNRELATED.test(c);
 
 /**
  * Whether a Google category may become an extra search for `term`: not a category carried by many
@@ -37,7 +49,7 @@ export function isSearchableExpansion(term: string, category: string): boolean {
     !!c &&
     c !== key &&
     !GENERIC_CATEGORIES.has(c) &&
-    (UNRELATED_CATEGORY.test(key) || !UNRELATED_CATEGORY.test(c)) &&
+    (isUnrelatedCategory(key) || !isUnrelatedCategory(c)) &&
     (BLOCKED_CATEGORY.test(key) || !BLOCKED_CATEGORY.test(c))
   );
 }
@@ -190,8 +202,8 @@ export function placeRelevance(
   // The category is the stronger evidence: a "Real estate developer" named "Arcade…" is not an arcade.
   // A shop or a supplier ("Bowling supply shop", "Laser equipment supplier") is not a venue, though,
   // unless such places are what was searched ("amusement machine supplier", "climbing gym").
-  const allowUnrelated = userTerms.some((t) => UNRELATED_CATEGORY.test(plain(t)));
-  if (evidence.some((c) => (allowUnrelated || !UNRELATED_CATEGORY.test(c)) && says(plain(c)))) return "match";
+  const allowUnrelated = userTerms.some((t) => isUnrelatedCategory(plain(t)));
+  if (evidence.some((c) => (allowUnrelated || !isUnrelatedCategory(c)) && says(plain(c)))) return "match";
   const name = plain(place.name);
   const main = categories[0];
   // The whole term in the name ("laser game", "laser tag", not just "laser") is a venue whatever its
@@ -202,7 +214,7 @@ export function placeRelevance(
     .map((t) => plain(t).split(/[^a-z]+/).filter((w) => w && !PLACE_WORDS.has(w)))
     .filter((ws) => ws.filter((w) => w.length >= 3 && !GENERIC_WORDS.has(w)).length >= 2)
     .some((ws) => spacedName.includes(` ${ws.join(" ")}`));
-  if (main && UNRELATED_CATEGORY.test(main)) {
+  if (main && isUnrelatedCategory(main)) {
     if (namesWholeTerm) return "match";
     // A supplier of what was searched: a vendor, or a venue Google files wrongly (Megazone,
     // "Laser equipment supplier"). Listed as probable.
@@ -213,6 +225,24 @@ export function placeRelevance(
   if (main && BUILDING_CATEGORY.test(main)) return "other";
   return says(name) ? "match" : "other";
 }
+
+/**
+ * Whether a term lists mostly places of no interest: most of the places it found first carry an
+ * unrelated main category (gyms, shops, clinics…). Shanghai "健身房" (gym) ran in 572 cells for
+ * gyms only. A term that names such places itself ("climbing gym", "pharmacy") is never judged so:
+ * the user asked for them. Categories are Google's English ones (pages load with hl=en).
+ */
+export function isOffTopicTerm(term: string, categories: Array<string | null | undefined>): boolean {
+  const key = plain(term);
+  if (isUnrelatedCategory(key) || BLOCKED_CATEGORY.test(key)) return false;
+  const mains = categories.map((c) => splitCategories(c)[0]).filter(Boolean);
+  if (mains.length < OFF_TOPIC_TERM_MIN_PLACES) return false;
+  const unrelated = mains.filter((c) => isUnrelatedCategory(c) || BLOCKED_CATEGORY.test(c)).length;
+  return unrelated >= mains.length * OFF_TOPIC_TERM_SHARE;
+}
+/** Places a term must have found before it is judged, and the unrelated share that stops it. */
+const OFF_TOPIC_TERM_MIN_PLACES = 60;
+const OFF_TOPIC_TERM_SHARE = 0.8;
 
 /**
  * The extra searches for one term: its dominant categories in Google's ranking, best first.

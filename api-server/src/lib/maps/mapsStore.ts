@@ -214,15 +214,37 @@ export async function initMapsStore(): Promise<void> {
 
 /**
  * Squares in the job's progress: all but those the user left out (status "skipped" with no reason).
- * Squares skipped because an earlier search covered them (skippedReason "recent") count, as done.
+ * Squares skipped by the job itself (already searched, or an off-topic term) count, as done.
  */
 export function isCellCounted(c: GridCell): boolean {
-  return c.status !== "skipped" || c.skippedReason === "recent";
+  return c.status !== "skipped" || !!c.skippedReason;
 }
 
-/** A square the job is finished with: searched, failed, or skipped as already searched. */
+/** A square the job is finished with: searched, failed, or skipped by the job itself. */
 export function isCellFinished(c: GridCell): boolean {
-  return c.status === "done" || c.status === "failed" || (c.status === "skipped" && c.skippedReason === "recent");
+  return c.status === "done" || c.status === "failed" || (c.status === "skipped" && !!c.skippedReason);
+}
+
+/**
+ * Puts the squares Google refused back in the queue (Resume): they run again, the places found
+ * are kept. Returns how many. Sydney (Dec 2026): 148 of 176 squares refused stayed failed.
+ */
+export function requeueFailedCells(jobId: string): number {
+  const job = store.get(jobId);
+  if (!job) return 0;
+  let count = 0;
+  for (const cell of job.cells) {
+    if (cell.status !== "failed") continue;
+    cell.status = "pending";
+    cell.error = undefined;
+    count++;
+  }
+  if (count) {
+    job.completedCells = job.cells.filter(isCellFinished).length;
+    job.updatedAt = new Date().toISOString();
+    schedulePersist(jobId);
+  }
+  return count;
 }
 
 export function createMapsJob(config: MapsJobConfig, cells: GridCell[]): MapsJob {
