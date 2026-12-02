@@ -154,6 +154,8 @@ export interface LeadResult {
   completedAt: string | null;
   /** AI tokens used for this lead. Missing on leads qualified before tracking existed. */
   aiUsage?: AiUsage | null;
+  /** "free": scored by the local scorer because no AI was configured. Missing on older leads (AI). */
+  scorer?: "ai" | "free";
 }
 
 export interface QualifyBatch {
@@ -446,6 +448,27 @@ export function listBatches(): QualifyBatch[] {
   return Array.from(store.values()).sort(
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
   );
+}
+
+/**
+ * Deletes a finished batch, for everyone. A batch still running is refused: stop it first.
+ * Its pending saves are dropped, so nothing writes it back after the delete.
+ */
+export async function deleteBatch(batchId: string): Promise<"deleted" | "missing" | "running"> {
+  const batch = store.get(batchId);
+  if (!batch) return "missing";
+  if (batch.status === "pending" || batch.status === "running") return "running";
+  store.delete(batchId);
+  dirty.delete(batchId);
+  persistFailures.delete(batchId);
+  const planned = persistTimers.get(batchId);
+  if (planned) {
+    clearTimeout(planned.timer);
+    persistTimers.delete(batchId);
+  }
+  await (persistChains.get(batchId) ?? Promise.resolve()).catch(() => {});
+  await db.delete(qualifyBatches).where(eq(qualifyBatches.batchId, batchId));
+  return "deleted";
 }
 
 export function updateBatch(batchId: string, updates: Partial<QualifyBatch>): void {

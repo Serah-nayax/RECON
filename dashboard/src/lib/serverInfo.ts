@@ -3,8 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 export interface ServerInfo {
   /** RECON runs on this PC only: no access key needed. */
   local: boolean;
-  /** The AI that scores leads, or null when it is off. */
-  ai: { provider: "claude"; model: string } | null;
+  /** The AI that scores leads, or null when it is off. keyRejected: the key was refused (invalid or revoked). */
+  ai: { provider: "claude"; model: string; keyRejected?: boolean } | null;
 }
 
 /** What the RECON server says about itself (public, no key needed). */

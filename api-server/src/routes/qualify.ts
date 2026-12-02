@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { apiKeyMiddleware } from "../lib/apiKeyMiddleware.js";
-import { createBatch, getBatch, listBatches, cancelBatch } from "../lib/qualify/qualifyStore.js";
+import { createBatch, getBatch, listBatches, cancelBatch, deleteBatch } from "../lib/qualify/qualifyStore.js";
 import { runQualifyBatch } from "../lib/qualify/qualifyRunner.js";
 import { qualifyIcpLabel } from "../lib/icpStore.js";
 import { logger } from "../lib/logger.js";
@@ -124,6 +124,8 @@ router.get("/qualify", (_req, res) => {
     },
     batchId: b.batchId,
     status: b.status,
+    /** Leads scored without AI (no key, or AI off when the batch ran). */
+    freeScored: b.leads.filter((l) => l.scorer === "free").length,
     icpSnapshot: b.icpSnapshot,
     totalCount: b.totalCount,
     completedCount: b.completedCount,
@@ -175,6 +177,19 @@ router.post("/qualify/:batchId/stop", (req, res) => {
   const ok = cancelBatch(req.params.batchId);
   if (!ok) {
     res.status(400).json({ error: "Batch not found or not running" });
+    return;
+  }
+  res.json({ ok: true });
+});
+
+router.delete("/qualify/:batchId", async (req, res) => {
+  const result = await deleteBatch(req.params.batchId);
+  if (result === "missing") {
+    res.status(404).json({ error: "Batch not found" });
+    return;
+  }
+  if (result === "running") {
+    res.status(409).json({ error: "This batch is still running: stop it before deleting it" });
     return;
   }
   res.json({ ok: true });

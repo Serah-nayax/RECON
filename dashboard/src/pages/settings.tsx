@@ -372,15 +372,17 @@ export default function Settings() {
               <Sparkles className="w-4 h-4" /> AI scoring
             </CardTitle>
             {server.data && (
-              <Badge variant={ai ? "default" : "secondary"} className="font-mono text-xs">
-                {ai ? "On" : "Off"}
+              <Badge variant={ai && !ai.keyRejected ? "default" : "secondary"} className="font-mono text-xs">
+                {ai?.keyRejected ? "Key refused" : ai ? "On" : "Off"}
               </Badge>
             )}
           </div>
           <CardDescription>
-            {ai
-              ? `Leads are scored by Claude (${ai.model}).`
-              : "Claude is off: leads are scored by the local model. To turn Claude on, set RECON_ENABLE_CLAUDE=1 and ANTHROPIC_API_KEY in .env.local, then restart RECON."}
+            {ai?.keyRejected
+              ? "The Claude key was refused (invalid or revoked): leads fail until a new key is set in .env as ANTHROPIC_API_KEY, then RECON is restarted."
+              : ai
+                ? `Leads are scored by Claude (${ai.model}).`
+                : "Claude is off: leads are scored by the local model, which is less reliable. To turn Claude on, set RECON_ENABLE_CLAUDE=1 and ANTHROPIC_API_KEY in .env, then restart RECON."}
           </CardDescription>
         </CardHeader>
       </Card>

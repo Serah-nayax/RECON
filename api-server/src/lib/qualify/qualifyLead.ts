@@ -65,6 +65,8 @@ export interface QualifyResult {
   competitorAnalysis: CompetitorAnalysis | null;
   /** AI tokens this qualification consumed; null when no AI call was made (free scoring, cache). */
   aiUsage?: AiUsage | null;
+  /** "free" when no AI was configured and the local scorer ran. Missing means AI. */
+  scorer?: "ai" | "free";
 }
 
 function isRecoverableAiError(error: unknown): boolean {
@@ -363,9 +365,9 @@ export async function qualifyLead(
   };
 
   if (!isClaudeConfigured()) {
+    // Not cached: once the AI is back, the same lead must be scored by the AI, not return this result.
     const result = await scoreFree(lead, icp, pages, socialIntel, inferredSource, "no-ai-key");
-    cacheQualification(cacheKey, result, resultCacheTtlMs);
-    return result;
+    return { ...result, scorer: "free" };
   }
 
   const usage = emptyUsage("claude", claudeModel());

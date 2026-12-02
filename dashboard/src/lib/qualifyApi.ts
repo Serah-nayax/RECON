@@ -160,6 +160,8 @@ export interface LeadResult {
   startedAt: string | null;
   completedAt: string | null;
   aiUsage?: AiUsage | null;
+  /** "free": scored by the local scorer because no AI was configured. */
+  scorer?: "ai" | "free";
   /** The Tigapo location this lead already is, if any (only a flag). */
   tigapo?: TigapoMatch | null;
   /** No website and nothing confirmed what it is: to check by hand. */
@@ -193,6 +195,8 @@ export interface UsageSummary {
 export interface BatchSummary extends Omit<QualifyBatch, "leads"> {
   /** The Maps search the leads were found by ("arcade · Santa Rosa"), null for an uploaded list. */
   source: string | null;
+  /** Leads scored without AI (the local scorer, when no key was set). */
+  freeScored: number;
   firstLeads: string[];
   verdicts: { qualify: number; borderline: number; disqualify: number };
 }
@@ -243,6 +247,8 @@ export const qualifyApi = {
   stopBatch: (batchId: string) =>
     apiFetch<{ ok: boolean }>(`/api/qualify/${batchId}/stop`, { method: "POST" }),
   usageByMonth: () => apiFetch<{ months: MonthUsage[] }>("/api/qualify/usage"),
+  deleteBatch: (batchId: string) =>
+    apiFetch<{ ok: boolean }>(`/api/qualify/${batchId}`, { method: "DELETE" }),
   retryBatch: (batchId: string) =>
     apiFetch<{ batchId: string; status: string; totalCount: number; message: string }>(
       `/api/qualify/${batchId}/retry`,

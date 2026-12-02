@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { format } from "date-fns";
@@ -6,7 +6,8 @@ import { qualifyApi } from "@/lib/qualifyApi";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Loader2, Target, Search, MapPin, FileText, ArrowRight, CheckCircle2, XCircle, Clock, AlertCircle, Square } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
+import { Loader2, Target, Search, MapPin, FileText, ArrowRight, CheckCircle2, XCircle, Clock, AlertCircle, Square, Trash2 } from "lucide-react";
 
 function StatusBadge({ status }: { status: string }) {
   switch (status) {
@@ -37,6 +38,17 @@ export function QualificationHistory({ onOpen }: { onOpen: (batchId: string) => 
   const { data: batchData, isLoading: batchLoading, error: batchError } = useQuery({
     queryKey: ["qualify-batches"],
     queryFn: qualifyApi.listBatches,
+  });
+
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const deleteMut = useMutation({
+    mutationFn: (batchId: string) => qualifyApi.deleteBatch(batchId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["qualify-batches"] });
+      toast({ title: "Qualification deleted" });
+    },
+    onError: (err: Error) => toast({ title: "Delete failed", description: err.message, variant: "destructive" }),
   });
 
   const [query, setQuery] = useState("");
@@ -119,12 +131,33 @@ export function QualificationHistory({ onOpen }: { onOpen: (batchId: string) => 
                         <span className="mx-2">·</span>{batch.completedCount}/{batch.totalCount} leads
                         {batch.status !== "done" && <span className="ml-2">{pct}%</span>}
                       </p>
+                      {batch.freeScored > 0 && (
+                        <p className="text-xs text-amber-300 mt-1">
+                          No AI: {batch.freeScored} lead{batch.freeScored === 1 ? "" : "s"} scored by the local scorer, less reliable
+                        </p>
+                      )}
                     </div>
                     <div className="hidden md:flex items-center gap-1.5 shrink-0 text-xs tabular-nums">
                       <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-emerald-300" title="QUALIFY">{batch.verdicts.qualify} fit</span>
                       <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-amber-300" title="BORDERLINE">{batch.verdicts.borderline} maybe</span>
                       <span className="rounded-full bg-foreground/5 px-2 py-0.5 text-muted-foreground" title="DISQUALIFY">{batch.verdicts.disqualify} no</span>
                     </div>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      title="Delete this qualification"
+                      aria-label="Delete this qualification"
+                      className="h-8 w-8 text-muted-foreground hover:text-destructive shrink-0"
+                      disabled={deleteMut.isPending || batch.status === "pending" || batch.status === "running"}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (window.confirm(`Delete this qualification (${batch.completedCount}/${batch.totalCount} leads)? This cannot be undone.`)) {
+                          deleteMut.mutate(batch.batchId);
+                        }
+                      }}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
                     <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground group-hover:text-primary transition-colors shrink-0">
                       <ArrowRight className="h-4 w-4" />
                     </Button>

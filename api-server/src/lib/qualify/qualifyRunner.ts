@@ -159,6 +159,7 @@ async function runRound(
                 reviewAnalysis: result.reviewAnalysis,
                 competitorAnalysis: result.competitorAnalysis,
                 aiUsage: result.aiUsage ?? null,
+                scorer: result.scorer ?? "ai",
                 completedAt: new Date().toISOString(),
               });
 

@@ -1,4 +1,4 @@
-import Anthropic, { APIConnectionError, type ClientOptions } from "@anthropic-ai/sdk";
+import Anthropic, { APIConnectionError, AuthenticationError, type ClientOptions } from "@anthropic-ai/sdk";
 import { Agent as UndiciAgent } from "undici";
 import { logger } from "../logger.js";
 
@@ -60,10 +60,22 @@ function resetOnConnectionError(err: unknown): void {
   old.destroy().catch(() => {});
 }
 
+let keyRejected = false;
+
+/** True when the last Claude call was refused for its key (401): the key is invalid or revoked. */
+export function claudeKeyRejected(): boolean {
+  return keyRejected;
+}
+
 function create(params: Anthropic.MessageCreateParamsNonStreaming, signal?: AbortSignal) {
   return getClient()
     .messages.create(params, { signal })
+    .then((response) => {
+      keyRejected = false;
+      return response;
+    })
     .catch((err: unknown) => {
+      if (err instanceof AuthenticationError) keyRejected = true;
       resetOnConnectionError(err);
       throw err;
     });

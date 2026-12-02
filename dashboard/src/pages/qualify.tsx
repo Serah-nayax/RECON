@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/page-header";
 import { useSearch } from "wouter";
 import * as XLSX from "xlsx";
 import { useToast } from "@/hooks/use-toast";
+import { useServerInfo } from "@/lib/serverInfo";
 import { qualifyApi, icpApi, crmApi, type LeadInput, type QualifyBatch, type LeadResult, type CrmTarget } from "@/lib/qualifyApi";
 import { exportXlsx } from "@/lib/exportXlsx";
 import { QualificationHistory } from "@/components/QualificationHistory";
@@ -1187,6 +1188,7 @@ export function Qualify() {
   const currentMonth = new Date().toISOString().slice(0, 7);
   const monthUsage = usageByMonth?.months.find((m) => m.month === currentMonth);
 
+  const server = useServerInfo();
   const [icpDialogOpen, setIcpDialogOpen] = useState(false);
   // The ICP is confirmed (or changed) in a dialog first, since the Qualifier scores with the active ICP.
   const submitMutation = useMutation({
@@ -1364,6 +1366,15 @@ export function Qualify() {
         title="Lead Qualifier"
         description={<>Each lead scored from 0 to 100{scoringWith && <> · <span className="text-foreground font-medium">{scoringWith}</span></>}</>}
       />
+
+      {/* Without a working AI key, leads are scored by the local scorer: say so before anything runs. */}
+      {server.data && (!server.data.ai || server.data.ai.keyRejected) && (
+        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+          {server.data.ai?.keyRejected
+            ? "The Claude key is refused (invalid or revoked). New leads fail until a new key is set in .env as ANTHROPIC_API_KEY and RECON is restarted."
+            : "No AI key: leads are scored by the local scorer, which is less reliable. Set RECON_ENABLE_CLAUDE=1 and ANTHROPIC_API_KEY in .env, then restart RECON."}
+        </div>
+      )}
 
       {!activeBatchId && (
         <Card>
