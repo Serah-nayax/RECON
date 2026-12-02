@@ -1367,12 +1367,12 @@ export function Qualify() {
         description={<>Each lead scored from 0 to 100{scoringWith && <> · <span className="text-foreground font-medium">{scoringWith}</span></>}</>}
       />
 
-      {/* Without a working AI key, leads are scored by the local scorer: say so before anything runs. */}
+      {/* Qualification cannot run without a working Claude key: the server refuses it, so say so here. */}
       {server.data && (!server.data.ai || server.data.ai.keyRejected) && (
-        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+        <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
           {server.data.ai?.keyRejected
-            ? "The Claude key is refused (invalid or revoked). New leads fail until a new key is set in .env as ANTHROPIC_API_KEY and RECON is restarted."
-            : "No AI key: leads are scored by the local scorer, which is less reliable. Set RECON_ENABLE_CLAUDE=1 and ANTHROPIC_API_KEY in .env, then restart RECON."}
+            ? "Qualification does not work: the Claude key is refused (invalid or revoked). No lead can be qualified until a new ANTHROPIC_API_KEY is set in .env and RECON is restarted."
+            : "Qualification does not work: no Claude key is set, so no lead can be qualified. Set RECON_ENABLE_CLAUDE=1 and ANTHROPIC_API_KEY in .env, then restart RECON."}
         </div>
       )}
 

@@ -13,7 +13,7 @@ import type { SocialIntel } from "./socialLinks.js";
 import { logger } from "../logger.js";
 import { canonicalizeLeadUrl, notesForScoring } from "./leadIdentity.js";
 import { buildAiPrompt, buildOutreachPrompt, readAssessment, scoreAssessment, type AiPrompt } from "./aiScoring.js";
-import { askClaude, claudeModel, isClaudeConfigured } from "./claudeClient.js";
+import { askClaude, claudeModel, isClaudeConfigured, NO_KEY_MESSAGE } from "./claudeClient.js";
 import { emptyUsage, type AiUsage } from "./aiUsage.js";
 
 export interface SourceSummary {
@@ -365,9 +365,8 @@ export async function qualifyLead(
   };
 
   if (!isClaudeConfigured()) {
-    // Not cached: once the AI is back, the same lead must be scored by the AI, not return this result.
-    const result = await scoreFree(lead, icp, pages, socialIntel, inferredSource, "no-ai-key");
-    return { ...result, scorer: "free" };
+    // No free scoring: its verdicts were wrong. The lead fails with the reason instead.
+    throw new Error(NO_KEY_MESSAGE);
   }
 
   const usage = emptyUsage("claude", claudeModel());

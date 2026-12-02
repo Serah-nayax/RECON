@@ -382,7 +382,7 @@ export default function Settings() {
               ? "The Claude key was refused (invalid or revoked): leads fail until a new key is set in .env as ANTHROPIC_API_KEY, then RECON is restarted."
               : ai
                 ? `Leads are scored by Claude (${ai.model}).`
-                : "Claude is off: leads are scored by the local model, which is less reliable. To turn Claude on, set RECON_ENABLE_CLAUDE=1 and ANTHROPIC_API_KEY in .env, then restart RECON."}
+                : "Claude is off, so qualification does not work: no lead can be qualified. To turn Claude on, set RECON_ENABLE_CLAUDE=1 and ANTHROPIC_API_KEY in .env, then restart RECON."}
           </CardDescription>
         </CardHeader>
       </Card>

@@ -10,6 +10,12 @@ export function isClaudeConfigured(): boolean {
 
 export const DEFAULT_CLAUDE_MODEL = "claude-haiku-5-5";
 
+/** Why Qualify cannot run. The free local scorer is not used: its verdicts were wrong. */
+export const NO_KEY_MESSAGE =
+  "Qualification needs a Claude key: none is set, so no lead can be qualified. Set RECON_ENABLE_CLAUDE=1 and ANTHROPIC_API_KEY in .env, then restart RECON.";
+export const KEY_REFUSED_MESSAGE =
+  "The Claude key is refused (invalid or revoked): no lead can be qualified. Set a new ANTHROPIC_API_KEY in .env, then restart RECON.";
+
 export function claudeModel(): string {
   return process.env.CLAUDE_MODEL || DEFAULT_CLAUDE_MODEL;
 }
@@ -92,6 +98,25 @@ const WARM_FOR_MS = 4 * 60 * 1000; // under the 5-minute cache lifetime
 let warmKey = "";
 let warmUntil = 0;
 let warming: Promise<void> | null = null;
+
+// Key check, so the dashboard can warn before any batch runs: one 1-token call, at most every 10 minutes.
+const KEY_CHECK_TTL_MS = 10 * 60 * 1000;
+let keyCheckedAt = 0;
+let keyCheck: Promise<void> | null = null;
+
+/** Checks the key with a 1-token call unless it was checked in the last 10 minutes. Sets claudeKeyRejected(). */
+export function checkClaudeKey(): Promise<void> {
+  if (Date.now() - keyCheckedAt < KEY_CHECK_TTL_MS) return keyCheck ?? Promise.resolve();
+  keyCheck ??= create({ model: claudeModel(), max_tokens: 1, messages: [{ role: "user", content: "ok" }] })
+    .then(() => {})
+    // create() already records a refused key (AuthenticationError); other errors leave the state as it was.
+    .catch(() => {})
+    .finally(() => {
+      keyCheckedAt = Date.now();
+      keyCheck = null;
+    });
+  return keyCheck;
+}
 
 function systemBlock(instructions: string) {
   return [{ type: "text" as const, text: instructions, cache_control: { type: "ephemeral" as const } }];

@@ -2,6 +2,13 @@ import { Router, type IRouter } from "express";
 import { apiKeyMiddleware } from "../lib/apiKeyMiddleware.js";
 import { createBatch, getBatch, listBatches, cancelBatch, deleteBatch } from "../lib/qualify/qualifyStore.js";
 import { runQualifyBatch } from "../lib/qualify/qualifyRunner.js";
+import {
+  checkClaudeKey,
+  claudeKeyRejected,
+  isClaudeConfigured,
+  KEY_REFUSED_MESSAGE,
+  NO_KEY_MESSAGE,
+} from "../lib/qualify/claudeClient.js";
 import { qualifyIcpLabel } from "../lib/icpStore.js";
 import { logger } from "../lib/logger.js";
 import type { LeadInput } from "../lib/qualify/qualifyStore.js";
@@ -47,7 +54,20 @@ const MAX_BATCH_SIZE = 5000;
 
 router.use(apiKeyMiddleware);
 
-router.post("/qualify", (req, res) => {
+/** Why a batch cannot run now (no key, or the key refused), or null when Claude is ready. */
+async function qualifyBlockedReason(): Promise<string | null> {
+  if (!isClaudeConfigured()) return NO_KEY_MESSAGE;
+  // Checks the key if it was not checked in the last 10 minutes; waits at most 5 s.
+  await Promise.race([checkClaudeKey(), new Promise((resolve) => setTimeout(resolve, 5000))]);
+  return claudeKeyRejected() ? KEY_REFUSED_MESSAGE : null;
+}
+
+router.post("/qualify", async (req, res) => {
+  const blocked = await qualifyBlockedReason();
+  if (blocked) {
+    res.status(409).json({ error: blocked });
+    return;
+  }
   const body = req.body as Record<string, unknown>;
 
   if (!body || !Array.isArray(body.leads) || body.leads.length === 0) {
@@ -195,7 +215,12 @@ router.delete("/qualify/:batchId", async (req, res) => {
   res.json({ ok: true });
 });
 
-router.post("/qualify/:batchId/retry", (req, res) => {
+router.post("/qualify/:batchId/retry", async (req, res) => {
+  const blocked = await qualifyBlockedReason();
+  if (blocked) {
+    res.status(409).json({ error: blocked });
+    return;
+  }
   const source = getBatch(req.params.batchId);
   if (!source) {
     res.status(404).json({ error: "Batch not found" });
