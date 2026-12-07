@@ -5,6 +5,7 @@ import { useSearch } from "wouter";
 import * as XLSX from "xlsx";
 import { useToast } from "@/hooks/use-toast";
 import { useServerInfo } from "@/lib/serverInfo";
+import { useUrlView } from "@/lib/urlView";
 import { qualifyApi, icpApi, crmApi, type LeadInput, type QualifyBatch, type LeadResult, type CrmTarget } from "@/lib/qualifyApi";
 import { exportXlsx } from "@/lib/exportXlsx";
 import { QualificationHistory } from "@/components/QualificationHistory";
@@ -1143,10 +1144,8 @@ export function Qualify() {
   const queryClient = useQueryClient();
   const search = useSearch();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [activeBatchId, setActiveBatchId] = useState<string | null>(() => {
-    const params = new URLSearchParams(search);
-    return params.get("batch");
-  });
+  const batchView = useUrlView("batch");
+  const activeBatchId = batchView.id;
   const [fromDeepLink] = useState<boolean>(() => {
     const params = new URLSearchParams(search);
     return !!params.get("batch");
@@ -1168,23 +1167,16 @@ export function Qualify() {
   const scoringWith = icps ? icps.active.name.replace(/^(Nayax \/ )?Tigapo — /, "") : null;
 
   /** Back to the upload form and the History list. */
-  const resetBatchView = () => { setActiveBatchId(null); setLeads([]); setParsed(null); setBulkPushStatus("idle"); setVerdictTab("ALL"); setElapsedSeconds(0); };
-  const closeBatch = () => {
-    // A batch opened from the list has its own history entry: go back one step, like the browser arrow.
-    if (window.history.state?.qualifyBatch) { window.history.back(); return; }
-    window.history.replaceState(null, "", window.location.pathname);
-    resetBatchView();
-  };
-
-  // The browser back/forward arrows move between the list and an opened batch, instead of leaving the page.
+  // The page's Back button and the browser arrow both return to the list as it was (useUrlView).
+  const closeBatch = batchView.close;
+  const hadBatch = useRef(!!activeBatchId);
   useEffect(() => {
-    const onPop = () => {
-      const id = new URLSearchParams(window.location.search).get("batch");
-      if (id) setActiveBatchId(id); else resetBatchView();
-    };
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, []);
+    // Leaving a batch clears what belonged to it, so the form is ready for the next one.
+    if (activeBatchId) { hadBatch.current = true; return; }
+    if (!hadBatch.current) return;
+    hadBatch.current = false;
+    setLeads([]); setParsed(null); setBulkPushStatus("idle"); setVerdictTab("ALL"); setElapsedSeconds(0);
+  }, [activeBatchId]);
 
   const { data: batch } = useQuery({
     queryKey: ["qualify-batch", activeBatchId],
@@ -1219,7 +1211,7 @@ export function Qualify() {
     },
     onSuccess: (res) => {
       setIcpDialogOpen(false);
-      setActiveBatchId(res.batchId);
+      batchView.open(res.batchId);
       toast({ title: "Batch submitted", description: `Qualifying ${res.totalCount} leads…` });
     },
     onError: (err: Error) => {
@@ -1241,7 +1233,7 @@ export function Qualify() {
   const retryMutation = useMutation({
     mutationFn: () => qualifyApi.retryBatch(activeBatchId!),
     onSuccess: (res) => {
-      setActiveBatchId(res.batchId);
+      batchView.replace(res.batchId);
       setElapsedSeconds(0);
       setBulkPushStatus("idle");
       setVerdictTab("ALL");
@@ -1521,15 +1513,10 @@ export function Qualify() {
       )}
 
       {/* Past qualifications, under the form like "Your searches" on Maps Search. */}
-      {!activeBatchId && (
-        <QualificationHistory
-          onOpen={(id) => {
-            setActiveBatchId(id);
-            window.history.pushState({ qualifyBatch: true }, "", `${window.location.pathname}?batch=${id}`);
-            window.scrollTo({ top: 0 });
-          }}
-        />
-      )}
+      {/* Kept mounted while a batch is open, so its search and "show all" are still there on Back. */}
+      <div hidden={!!activeBatchId}>
+        <QualificationHistory onOpen={batchView.open} />
+      </div>
 
       {/* Results */}
       {activeBatchId && batch && (

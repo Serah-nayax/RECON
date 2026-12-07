@@ -26,8 +26,10 @@ import { Progress } from "@/components/ui/progress";
 import {
   Map, Play, Pause, ExternalLink,
   Star, MessageSquare, Phone, MapPin, Tag, Clock, Link, Target,
-  ChevronRight, Loader2, AlertTriangle, CheckCircle2, Download, Trash2,
+  ChevronRight, Loader2, AlertTriangle, CheckCircle2, Download, Trash2, Search,
 } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { useUrlView } from "@/lib/urlView";
 
 /**
  * Every search fetches the same fields. Category and address decide which places are kept and
@@ -800,7 +802,10 @@ export function MapsSearch() {
   const queryClient = useQueryClient();
 
   // ?job=<id> opens a past search (links from the home page).
-  const [activeJobId, setActiveJobId] = useState<string | null>(() => new URLSearchParams(window.location.search).get("job"));
+  // Opening a search is a browser history step: Back returns to the form and list as they were.
+  const jobView = useUrlView("job");
+  const activeJobId = jobView.id;
+  const [jobQuery, setJobQuery] = useState("");
   const [searchTerms, setSearchTerms] = useState<string[]>([]);
   const [termInput, setTermInput] = useState("");
   const [label, setLabel] = useState("");
@@ -881,10 +886,9 @@ export function MapsSearch() {
       const jobCount = data.jobCount ?? 1;
       if (jobCount > 1) {
         toast({ title: `${jobCount} searches queued`, description: data.message });
-        setActiveJobId(null);
       } else {
         toast({ title: "Maps search started", description: data.message });
-        setActiveJobId(data.jobId);
+        jobView.open(data.jobId);
       }
     },
     onError: (e) =>
@@ -1071,7 +1075,7 @@ export function MapsSearch() {
   if (activeJobId) {
     return (
       <div className="space-y-6">
-        <JobProgress jobId={activeJobId} onBack={() => { setActiveJobId(null); window.history.replaceState(null, "", window.location.pathname); }} />
+        <JobProgress jobId={activeJobId} onBack={jobView.close} />
       </div>
     );
   }
@@ -1372,17 +1376,44 @@ export function MapsSearch() {
       </div>
 
       {/* ── Past searches ── */}
-      {jobsData && jobsData.jobs.length > 0 && (
+      {jobsData && jobsData.jobs.length > 0 && (() => {
+        // Search by term, name, place or date, all words at once (like "Your qualifications").
+        const words = jobQuery.toLowerCase().split(/\s+/).filter(Boolean);
+        const jobs = words.length === 0 ? jobsData.jobs : jobsData.jobs.filter((job) => {
+          const d = new Date(job.createdAt);
+          const text = [job.config.label, job.config.searchTerm, job.config.location, job.status,
+            d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }), d.toISOString().slice(0, 10)]
+            .join(" ").toLowerCase();
+          return words.every((w) => text.includes(w));
+        });
+        return (
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Your searches</CardTitle>
+          <CardHeader className="pb-2 flex flex-row flex-wrap items-center justify-between gap-3 space-y-0">
+            <CardTitle className="text-base">
+              Your searches{" "}
+              <span className="text-xs font-normal text-muted-foreground">
+                ({jobs.length === jobsData.jobs.length ? jobsData.jobs.length : `${jobs.length} of ${jobsData.jobs.length}`})
+              </span>
+            </CardTitle>
+            <div className="relative w-full sm:w-80">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={jobQuery}
+                onChange={(e) => setJobQuery(e.target.value)}
+                placeholder="Search a term, place or date…"
+                className="pl-9"
+              />
+            </div>
           </CardHeader>
           <CardContent className="pb-3">
+            {jobs.length === 0 && (
+              <p className="text-center p-6 text-sm text-muted-foreground">No search matches “{jobQuery}”.</p>
+            )}
             <ul className="divide-y divide-border">
-              {(showAllSearches ? jobsData.jobs : jobsData.jobs.slice(0, 8)).map((job) => (
+              {(showAllSearches || words.length > 0 ? jobs : jobs.slice(0, 8)).map((job) => (
                 <li key={job.jobId}>
                   <button
-                    onClick={() => setActiveJobId(job.jobId)}
+                    onClick={() => jobView.open(job.jobId)}
                     className="group w-full flex items-center gap-4 py-3 text-left"
                   >
                     <div className="flex-1 min-w-0">
@@ -1403,14 +1434,15 @@ export function MapsSearch() {
                 </li>
               ))}
             </ul>
-            {jobsData.jobs.length > 8 && (
+            {words.length === 0 && jobs.length > 8 && (
               <Button variant="ghost" size="sm" className="w-full mt-1 text-muted-foreground" onClick={() => setShowAllSearches((v) => !v)}>
-                {showAllSearches ? "Show fewer" : `Show all ${jobsData.jobs.length} searches`}
+                {showAllSearches ? "Show fewer" : `Show all ${jobs.length} searches`}
               </Button>
             )}
           </CardContent>
         </Card>
-      )}
+        );
+      })()}
     </div>
   );
 }
