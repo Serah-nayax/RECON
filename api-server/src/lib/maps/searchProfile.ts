@@ -27,6 +27,12 @@ const GENERIC_CATEGORIES = new Set([
   // Google's Chinese categories (Shanghai, Dec 2026: 娱乐 "entertainment" ran 212 cells for KTVs and
   // night clubs of every kind; 旅游胜地 "tourist attraction").
   "娱乐", "旅游胜地", "公园", "餐厅", "酒吧", "酒店", "商场", "购物中心",
+  // Korean ones (Incheon, Dec 2026: 스포츠 "sports" and 호텔 "hotel" ran 338 of 1,474 cells).
+  "스포츠", "호텔", "관광 명소", "공원", "음식점", "레스토랑", "카페", "술집", "바", "쇼핑몰",
+  "쇼핑센터", "엔터테인먼트", "놀이터", "모텔",
+  // Japanese ones, same kinds.
+  "スポーツ", "ホテル", "観光名所", "公園", "レストラン", "カフェ", "バー", "居酒屋", "ショッピングモール",
+  "娯楽", "遊び場",
 ]);
 
 /**
@@ -46,7 +52,8 @@ export function isSearchableExpansion(term: string, category: string): boolean {
   const key = term.toLowerCase().trim();
   const c = category.toLowerCase().trim();
   return (
-    !!c &&
+    // A category of invisible characters only searched nothing (Incheon, Tokyo: 2 blank terms, 8-15 cells each).
+    /\p{L}/u.test(c) &&
     c !== key &&
     !GENERIC_CATEGORIES.has(c) &&
     (isUnrelatedCategory(key) || !isUnrelatedCategory(c)) &&

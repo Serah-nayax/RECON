@@ -26,6 +26,7 @@ import {
   jobSearchTerms,
   termYield,
   isCellCounted,
+  type MapsJob,
   type MapsJobConfig,
 } from "./mapsStore.js";
 import { relevanceOf, relevanceTerms } from "./relevance.js";
@@ -49,7 +50,7 @@ import {
 } from "./googleMapsCrawler.js";
 import { logger } from "../logger.js";
 import { allowSleep, keepAwake } from "./keepAwake.js";
-import { isOffTopicPlace, isOffTopicTerm, isSearchableExpansion, learnExpansions, TOP_RESULTS } from "./searchProfile.js";
+import { isOffTopicPlace, isOffTopicTerm, isSearchableExpansion, learnExpansions, placeRelevance, TOP_RESULTS } from "./searchProfile.js";
 
 const NETWORK_POLL_MS = 10_000;
 /**
@@ -579,6 +580,35 @@ function cellsFinished(jobId: string): number {
   return getMapsJob(jobId)?.cells.filter((c) => c.status !== "pending" && c.status !== "running").length ?? 0;
 }
 
+/**
+ * A term RECON added itself (a Google category learned at the start) that lists a lot of places
+ * and almost none of the kind the user typed: a category too broad, in any language. Measured on
+ * the 6 searches of 2026-12-06/07: 호텔 "hotel" 2,056 places (0% match), スポーツジム "gym" ~1,000
+ * (0%), 스포츠 "sports" 844 (1%), 游乐场 529 (2%). Useful extra terms list fewer places or match
+ * more ("amusement center" 421 at 10%, 游戏厅 161, "children's amusement center" 186 at 45%).
+ */
+function isUnproductiveAutoTerm(job: MapsJob, term: string, found: MapsLead[]): boolean {
+  if (found.length < AUTO_TERM_MIN_PLACES) return false;
+  if (!job.cells.some((c) => c.autoTerm && c.searchTerm === term)) return false;
+  const { userTerms, synonyms } = relevanceTerms(job);
+  const matches = found.filter((lead) => placeRelevance(lead, userTerms, [], synonyms) === "match").length;
+  return matches < found.length * AUTO_TERM_MIN_MATCH_SHARE;
+}
+const AUTO_TERM_MIN_PLACES = 300;
+const AUTO_TERM_MIN_MATCH_SHARE = 0.05;
+
+/** A run that finishes no cell and no place page for this long is stuck (see the watchdog in runMapsJob). */
+const STALL_MS = Number(process.env.MAPS_STALL_MS ?? 10 * 60_000);
+const STALL_MESSAGE = "Search stalled (nothing finished for 10 minutes)";
+
+/** Cells and place pages finished so far: what the watchdog watches move. */
+function progressOf(jobId: string): number {
+  const job = getMapsJob(jobId);
+  if (!job) return 0;
+  const details = job.results.filter((l) => l.detailStatus === "done" || l.detailStatus === "failed").length;
+  return cellsFinished(jobId) + details;
+}
+
 async function runMapsJob(jobId: string): Promise<void> {
   const job = getMapsJob(jobId);
   if (!job) return;
@@ -744,8 +774,9 @@ async function runMapsJob(jobId: string): Promise<void> {
     if (done < OFF_TOPIC_TERM_MIN_CELLS || done % 10 !== 0) return;
     // Never the job's only term: the user asked for those places.
     if (!cells.some((c) => (c.searchTerm || config.searchTerm) !== term && c.status !== "skipped")) return;
-    const found = getMapsJob(jobId)?.results.filter((lead) => lead.foundBy === term) ?? [];
-    if (!isOffTopicTerm(term, found.map((lead) => lead.category))) {
+    const jobNow = getMapsJob(jobId);
+    const found = jobNow?.results.filter((lead) => lead.foundBy === term) ?? [];
+    if (!isOffTopicTerm(term, found.map((lead) => lead.category)) && !(jobNow && isUnproductiveAutoTerm(jobNow, term, found))) {
       if (found.length >= OFF_TOPIC_TERM_SETTLED_PLACES) judgedTerms.add(term);
       return;
     }
@@ -1111,7 +1142,29 @@ async function runMapsJob(jobId: string): Promise<void> {
       }
     }
     if (initialRequests.length > 0) {
-      await crawler.run(initialRequests);
+      // Watchdog: a run whose pages hang finishes nothing while it still holds its cells "running"
+      // (Incheon, 2026-12-07: 3 cells stuck, nothing finished for 23 min, past every Crawlee
+      // timeout). It is then handled like a crash: a fresh run takes the cells left.
+      let stalled: () => void = () => {};
+      const stall = new Promise<void>((resolve) => { stalled = resolve; });
+      let lastProgress = progressOf(jobId);
+      let lastProgressAt = Date.now();
+      const watchdog = setInterval(() => {
+        const now = progressOf(jobId);
+        if (now !== lastProgress) { lastProgress = now; lastProgressAt = Date.now(); return; }
+        if (Date.now() - lastProgressAt < STALL_MS || signal.aborted) return;
+        clearInterval(watchdog);
+        logger.warn({ jobId, minutes: Math.round(STALL_MS / 60_000) }, "Maps: run stalled, restarting it on the cells left");
+        void crawler.autoscaledPool?.abort();
+        // Closes the hung pages' browsers too, without waiting for it.
+        void crawler.teardown().catch(() => {});
+        stalled();
+      }, 60_000);
+      try {
+        await Promise.race([crawler.run(initialRequests), stall.then(() => { throw new Error(STALL_MESSAGE); })]);
+      } finally {
+        clearInterval(watchdog);
+      }
     }
   } catch (err) {
     crashMessage = err instanceof Error ? err.message : String(err);

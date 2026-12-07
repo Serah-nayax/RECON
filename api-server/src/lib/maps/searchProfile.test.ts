@@ -33,6 +33,14 @@ test("Chinese categories: gyms and generic ones are never learned as extra terms
   assert.equal(isSearchableExpansion("arcade", "游戏厅"), true);
 });
 
+test("Korean generic categories are not searched as extra terms", () => {
+  assert.equal(isSearchableExpansion("오락실", "스포츠"), false);
+  assert.equal(isSearchableExpansion("arcade", "호텔"), false);
+  assert.equal(isSearchableExpansion("오락실", "전자오락실"), true);
+  assert.equal(isSearchableExpansion("키즈카페", "어린이 놀이시설"), true);
+  assert.equal(isSearchableExpansion("arcade", "‎"), false);
+});
+
 test("Chinese categories: a gym is hidden, a trampoline park or theme park is not", () => {
   assert.equal(placeRelevance({ name: "力美健健身房", category: "健身房" }, ["arcade", "电玩城"]), "offTopic");
   assert.notEqual(placeRelevance({ name: "蹦床乐园", category: "蹦床公园" }, ["trampoline park", "蹦床公园"]), "offTopic");
