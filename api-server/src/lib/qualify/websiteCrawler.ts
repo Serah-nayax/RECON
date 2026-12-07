@@ -15,6 +15,20 @@ export interface PageData {
   imageAlts: string[];
 }
 
+// A site that is not one yet: a hosting or CMS default page, a parked or for-sale domain, a test or
+// "under construction" page (FEC sample review, Dec 7, 2026: a Mexican "Videojuegos" lead whose
+// site was a test page was a QUALIFY). Such pages say nothing about the place.
+const ALWAYS_PLACEHOLDER = /welcome to nginx|apache2? (ubuntu |debian )?default page|it works!|iis windows server|this domain (is|may be) for sale|buy this domain|domain (is )?parked|parked (free|domain)|account (has been )?suspended|default web ?site page|godaddy.*coming soon|hostinger.*(coming soon|parked)/i;
+const SHORT_PLACEHOLDER = /just another wordpress site|hello world!|sample page|lorem ipsum|test page|p[aá]gina de prueba|page de test|coming soon|under construction|site en construction|en construcci[oó]n|in costruzione|launching soon|website (is )?(being built|under development)/i;
+
+/** True when the page is a default, parked, test or "under construction" page, not the place's site. */
+export function isPlaceholderPage(p: Pick<PageData, "title" | "bodyText" | "headings">): boolean {
+  const text = `${p.title} ${p.headings.join(" ")} ${p.bodyText}`;
+  if (ALWAYS_PLACEHOLDER.test(text)) return p.bodyText.length < 3000;
+  // Generic words ("coming soon") also appear on real sites: only a short page counts.
+  return p.bodyText.length < 800 && SHORT_PLACEHOLDER.test(text);
+}
+
 const SKIP_EXTENSIONS =
   /\.(pdf|jpg|jpeg|png|gif|svg|css|js|xml|zip|tar|gz|ico|woff|woff2|ttf|mp4|mp3|webp|avif|mov|avi|mkv|flv|wmv|swf)$/i;
 

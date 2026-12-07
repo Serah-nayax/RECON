@@ -2,7 +2,7 @@ import pRetry, { AbortError } from "p-retry";
 import { scoreLeadWithRules } from "./ruleScoring.js";
 import { scoreLeadWithIcp } from "./icpScoring.js";
 import type { PageData } from "./websiteCrawler.js";
-import { crawlSite } from "./websiteCrawler.js";
+import { crawlSite, isPlaceholderPage } from "./websiteCrawler.js";
 import { extractReviewLinks } from "./reviewLinks.js";
 import { extractSocialLinks } from "./socialLinks.js";
 import { isOwnWebsite } from "./toCheck.js";
@@ -298,7 +298,8 @@ export async function qualifyLead(
       pages = await crawlSite(lead.url, 1, FAST_CRAWL_PAGE_LIMIT, signal, FAST_CRAWL_DEADLINE_MS);
     }
     // A site that redirects to a social network or link page has no page of its own.
-    if (pages.length > 0 && pages.every((p) => !isOwnWebsite(p.url))) {
+    // So has a default, parked, test or "under construction" page: it says nothing about the place.
+    if (pages.length > 0 && pages.every((p) => !isOwnWebsite(p.url) || isPlaceholderPage(p))) {
       pages = [];
       hasWebsite = false;
       lead = { ...lead, url: "" };

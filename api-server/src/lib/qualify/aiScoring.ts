@@ -68,6 +68,7 @@ const signalAnswers = (prefix: "q" | "d", signals: string[]) => ({
 export function buildAnswerSchema(icp: IcpConfig): Record<string, unknown> {
   return obj({
     businessType: str,
+    temporaryEvent: { type: "boolean" },
     // Quotes before the verdict: the model finds the evidence first, then decides.
     icpVenueQuote: str,
     icpFitEvidence: str,
@@ -189,6 +190,13 @@ HOW TO ANSWER
 1. businessType: what this company actually IS, in 2-6 words, judged from the content
    (e.g. "toy retail chain", "family entertainment center", "online casino", "bar with 3 arcade games").
    A shop selling games, a manufacturer, a distributor or an online site is NOT a venue operating them.
+   An operator is different: a company that places and runs its own machines in other venues (bars,
+   cinemas, malls…). Say "operator" in its businessType (e.g. "arcade machine operator"). When the
+   ICP names operators, treat an operator like a target venue in step 2: icpVenueQuote quotes the
+   ICP's words for operators, icpFitEvidence quotes that it places or runs the machines.
+   temporaryEvent: true when this is a seasonal or temporary event rather than a permanent venue
+   (Christmas village or market, fair, festival, pop-up, travelling funfair, one-off show), even if
+   it has games; false otherwise.
 2. Does this kind of business belong to the ICP's target? Judge the KIND of business only: its
    venue type, and whether it runs the kind of machines or games the ICP targets. Answer with two
    quotes first; RECON checks them and derives the fit from them, so the same facts always give
@@ -243,6 +251,7 @@ Write all labels and free text in English, whatever the language of the site.
 Return ONLY valid JSON with this exact structure:
 {
   "businessType": "<2-6 words>",
+  "temporaryEvent": <boolean>,
   "icpVenueQuote": "<exact words of the ICP text or empty>",
   "icpFitEvidence": "<exact quote from the lead's content or empty>",
   "icpFit": "yes" | "partial" | "no" | "unknown",
@@ -307,7 +316,9 @@ const TOKEN_SIGNAL = /\btokens?\b|\bjetons?\b|\bcoins?\b/i;
 const ARCADE_CATEGORY = /\b(video arcade|amusement cent(er|re)|game cent(er|re)|gaming cent(er|re))\b/i;
 // Arcade games named on the site. "VR arcade" is a VR arena, not a machine fleet.
 const ARCADE_GAMES = /(?<![\p{L}])(arcades?|jeux d.arcade|bornes? d.arcade|bornes? de jeux?|flippers?|pinballs?|claw machines?|machines? [àa] pinces?|redemption|spielautomaten|videogiochi|sala giochi|m[áa]quinas recreativas|recreativos|ארקייד|מכונות משחק)(?![\p{L}])/iu;
-const VR_ARCADE = /(\bvr\b|virtual reality|r[ée]alit[ée] virtuelle)\s*arcades?|arcades?\s*(\bvr\b|virtual reality|r[ée]alit[ée] virtuelle)/gi;
+/** Venues where games are at most a side corner: cinemas, event and party halls, hotels. */
+const SIDE_VENUE = /\b(cinemas?|movie theat(er|re)s?|multiplex|cin[ée]ma|event (hall|venue|space)s?|party (hall|venue)s?|banquet|wedding|reception hall|sal[oó]n(es)? de (fiestas|eventos)|hotels?)\b/i;
+const VR_ARCADE =/(\bvr\b|virtual reality|r[ée]alit[ée] virtuelle)\s*arcades?|arcades?\s*(\bvr\b|virtual reality|r[ée]alit[ée] virtuelle)/gi;
 
 /**
  * True when the lead's Google category is a games venue and its crawled website (text or photo
@@ -394,19 +405,29 @@ export function readAssessment(parsed: any, icp: IcpConfig, content: string): Ai
   } else if (fit === "no" && machinesShown) {
     fit = "partial";
   }
+  // FEC sample review (Dec 7, 2026), 5 doubtful QUALIFY out of 50: a Christmas event in Milan and a
+  // cinema / a party hall with no games of their own shown. A temporary event is never a lead, and
+  // a cinema, event hall or hotel is at most BORDERLINE: its games are a side corner, to confirm.
+  const businessType = typeof parsed?.businessType === "string" ? parsed.businessType.trim() : "";
+  const temporaryEvent = parsed?.temporaryEvent === true;
+  const sideVenue = SIDE_VENUE.test(businessType) && !ARCADE_GAMES.test(businessType);
+  if (temporaryEvent) fit = "no";
+  else if (sideVenue && fit === "yes") fit = "partial";
   // The model's sentence was written for its own fit; when the checks changed it, the sentence
   // would contradict the score, so it is replaced by what the checks found.
   const modelReason = typeof parsed?.icpFitReason === "string" ? parsed.icpFitReason.trim() : "";
   const short = (s: string) => (s.length > 80 ? `${s.slice(0, 79)}…` : s);
   const fitReason =
     fit === modelFit ? modelReason :
+    temporaryEvent ? "A seasonal or temporary event, not a permanent venue." :
+    sideVenue && fit === "partial" && modelFit === "yes" ? "Games are a side activity of this kind of venue: to confirm before counting it as a target." :
     fit === "yes" && tokensSold ? "It sells tokens or coins for its games: a staffed venue running a machine fleet, to move from tokens to a card." :
     fit === "yes" ? "Its Google category is an arcade and its own website speaks of arcade games." :
     fit === "partial" ? `The content shows the games ("${short(fitEvidence)}"), but the ICP's text does not name this kind of venue.` :
     "No content shows the machines or games the ICP targets.";
 
   return {
-    businessType: typeof parsed?.businessType === "string" ? parsed.businessType.trim() : "",
+    businessType,
     fit,
     fitReason,
     fitEvidence,
