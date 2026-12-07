@@ -1168,7 +1168,23 @@ export function Qualify() {
   const scoringWith = icps ? icps.active.name.replace(/^(Nayax \/ )?Tigapo — /, "") : null;
 
   /** Back to the upload form and the History list. */
-  const closeBatch = () => { setActiveBatchId(null); window.history.replaceState(null, "", window.location.pathname); setLeads([]); setParsed(null); setBulkPushStatus("idle"); setVerdictTab("ALL"); setElapsedSeconds(0); };
+  const resetBatchView = () => { setActiveBatchId(null); setLeads([]); setParsed(null); setBulkPushStatus("idle"); setVerdictTab("ALL"); setElapsedSeconds(0); };
+  const closeBatch = () => {
+    // A batch opened from the list has its own history entry: go back one step, like the browser arrow.
+    if (window.history.state?.qualifyBatch) { window.history.back(); return; }
+    window.history.replaceState(null, "", window.location.pathname);
+    resetBatchView();
+  };
+
+  // The browser back/forward arrows move between the list and an opened batch, instead of leaving the page.
+  useEffect(() => {
+    const onPop = () => {
+      const id = new URLSearchParams(window.location.search).get("batch");
+      if (id) setActiveBatchId(id); else resetBatchView();
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   const { data: batch } = useQuery({
     queryKey: ["qualify-batch", activeBatchId],
@@ -1509,7 +1525,7 @@ export function Qualify() {
         <QualificationHistory
           onOpen={(id) => {
             setActiveBatchId(id);
-            window.history.replaceState(null, "", `${window.location.pathname}?batch=${id}`);
+            window.history.pushState({ qualifyBatch: true }, "", `${window.location.pathname}?batch=${id}`);
             window.scrollTo({ top: 0 });
           }}
         />

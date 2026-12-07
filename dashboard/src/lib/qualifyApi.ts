@@ -198,6 +198,8 @@ export interface BatchSummary extends Omit<QualifyBatch, "leads"> {
   /** Leads scored without AI (the local scorer, when no key was set). */
   freeScored: number;
   firstLeads: string[];
+  /** All lead names of the batch, for the history search. */
+  leadNames?: string[];
   verdicts: { qualify: number; borderline: number; disqualify: number };
 }
 

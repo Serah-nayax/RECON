@@ -137,6 +137,8 @@ router.get("/qualify", (_req, res) => {
   const batches = listBatches().map((b) => ({
     source: batchSource(b, index),
     firstLeads: b.leads.slice(0, 3).map((l) => l.input.name),
+    /** Every lead name, so the history search finds a lead anywhere in the batch. */
+    leadNames: b.leads.map((l) => l.input.name),
     verdicts: {
       qualify: b.leads.filter((l) => l.verdict === "QUALIFY").length,
       borderline: b.leads.filter((l) => l.verdict === "BORDERLINE").length,

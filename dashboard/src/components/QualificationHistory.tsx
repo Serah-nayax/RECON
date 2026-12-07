@@ -58,7 +58,7 @@ export function QualificationHistory({ onOpen }: { onOpen: (batchId: string) => 
   // Search by place, search term, ICP, lead name or date, all at once.
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const batches = words.length === 0 ? all : all.filter((b) => {
-    const text = [b.source, b.icpSnapshot, ...b.firstLeads, format(new Date(b.createdAt), "MMM d yyyy")]
+    const text = [b.source, b.icpSnapshot, ...(b.leadNames ?? b.firstLeads), format(new Date(b.createdAt), "MMM d yyyy")]
       .join(" ").toLowerCase();
     return words.every((w) => text.includes(w));
   });
