@@ -101,6 +101,8 @@ export function isOffTopicPlace(category?: string | null, searchTerms: string[] 
   if (categories.length === 0 || !BLOCKED_CATEGORY.test(categories[0])) return false;
   // A search for such places ("clinic", "pharmacie") keeps them: relevance then judges them on the term.
   if (searchTerms.some((term) => BLOCKED_CATEGORY.test(term))) return false;
+  // The term names this very category ("amusement equipment rental"): it was asked for.
+  if (termNamesCategory(searchTerms, categories[0])) return false;
   const words = termWords(searchTerms);
   return !categories.some(
     (c) => !BLOCKED_CATEGORY.test(c) && words.some((word) => c.includes(word)),
@@ -171,6 +173,32 @@ const ADDRESS_LIKE = /^((units?|suite|ste|kiosk|shop) \w*\d|\d+[a-z]?\s)/i;
 const plain = (text: string) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 /**
+ * Public outdoor containers a term may name without meaning them: "trampoline park", "parco
+ * trampolini" and "family entertainment center" all contain "park", and a city park is not a venue
+ * (measured: the exemption below would have listed 1,081 city parks and gardens as probable).
+ */
+const NEVER_NAMED_CATEGORY =
+  /^(park|city park|garden|botanical garden|national park|dog park|community garden|beach|picnic ground|skate park|nature preserve|hiking area|scenic spot|parco|jardin|giardino)$/i;
+
+/**
+ * Whether the search itself names this category: a term searched contains it as whole words
+ * ("indoor playground" contains "playground"). Such a category must never rule a place out — it
+ * hides exactly what the team asked for, since Google files many indoor playgrounds as plain
+ * "Playground". The lists above are read as whole terms ("playground" alone is a public play area),
+ * so a two-word term did not recognise its own category.
+ *
+ * Measured on the 161,514 places stored (Dec 2026): 3,778 places came back, all filed "Playground"
+ * by searches that name it; 2,030 of them have a website and 1,053 a phone (BOUNCE Inc, Funtopia,
+ * Happy Hippos Playcentre…). They are listed as probable, never as matches, so the public play areas
+ * among them stay behind the real venues. A search that does not name the category changes nothing.
+ */
+const termNamesCategory = (terms: string[], category: string) => {
+  const c = plain(category).trim();
+  if (!c || NEVER_NAMED_CATEGORY.test(c)) return false;
+  return terms.some((t) => ` ${plain(t).replace(/\s+/g, " ").trim()} `.includes(` ${c} `));
+};
+
+/**
  * Where a place goes: first the places whose category or name says what was searched, then the
  * probable ones; "offTopic" places are left out of the list (a laser clinic for "laser tag", a game
  * shop for "arcade"). Works for any ICP: a bar is never off-topic (a barcade search wants bars).
@@ -225,7 +253,11 @@ export function placeRelevance(
     if (namesWholeTerm) return "match";
     // A supplier of what was searched: a vendor, or a venue Google files wrongly (Megazone,
     // "Laser equipment supplier"). Listed as probable.
-    return evidence.some((c) => says(plain(c))) ? "other" : "offTopic";
+    // Same for a category the search names itself ("indoor playground" → "Playground"): probable,
+    // never a match — "trampoline park" names "Park", and a city park is not a venue.
+    return evidence.some((c) => says(plain(c))) || termNamesCategory([...userTerms, ...autoTerms], main)
+      ? "other"
+      : "offTopic";
   }
   if (!main && ADDRESS_NAME.test(place.name.trim())) return "offTopic";
   if (!main && ADDRESS_LIKE.test(place.name.trim())) return "other";

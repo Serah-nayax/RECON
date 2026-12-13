@@ -5,6 +5,7 @@ import { logger } from "../logger.js";
 import { loadRowsCached } from "../dbRowCache.js";
 import type { GridCell, MapsScope } from "./geoGrid.js";
 import type { MapsField, MapsLead } from "./googleMapsCrawler.js";
+import { relevanceOf, relevanceTerms } from "./relevance.js";
 
 export type MapsJobStatus = "pending" | "running" | "paused" | "done" | "failed";
 
@@ -82,7 +83,34 @@ export function takeInterruptedJobIds(): string[] {
   return interruptedJobIds.splice(0);
 }
 
+/**
+ * Writes RECON's verdict on each place onto the place itself, for FEC to read (see relevance.ts).
+ * Done on the way to the database, so a row is consistent whichever path writes it.
+ *
+ * The screen does not read this field back: routes/maps.ts judges places again on GET, so a change
+ * to the rule shows on old searches at once. The stored field is a copy for FEC, not the truth.
+ *
+ * A job's terms grow while it runs (translations, Google categories), and that can change the
+ * verdict on places found earlier. So: when the terms changed, every place is judged again;
+ * otherwise only places that carry no verdict yet. Returns true if a verdict changed.
+ */
+const stampedTerms = new Map<string, string>();
+function stampRelevance(job: MapsJob): boolean {
+  const terms = relevanceTerms(job);
+  const signature = JSON.stringify([terms.userTerms, terms.autoTerms, terms.synonyms]);
+  const termsChanged = stampedTerms.get(job.jobId) !== signature;
+  stampedTerms.set(job.jobId, signature);
+  let changed = false;
+  for (const lead of job.results) {
+    if (!termsChanged && lead.relevance) continue;
+    const relevance = relevanceOf(lead, terms);
+    if (lead.relevance !== relevance) { lead.relevance = relevance; changed = true; }
+  }
+  return changed;
+}
+
 async function persistJob(job: MapsJob): Promise<void> {
+  stampRelevance(job);
   // A write queued before a delete must not bring the job back.
   if (!store.has(job.jobId)) return;
   try {
@@ -196,10 +224,13 @@ export async function initMapsStore(): Promise<void> {
         updatedAt: row.updatedAt.toISOString(),
       };
 
+      // Places saved before the relevance was stored get it now.
+      const relevanceStamped = stampRelevance(job);
+
       store.set(row.jobId, job);
 
       // Persist the healed state back to DB if we changed anything
-      if (status !== row.status || completedCells !== row.completedCells || totalCells !== row.totalCells || resultsChanged) {
+      if (status !== row.status || completedCells !== row.completedCells || totalCells !== row.totalCells || resultsChanged || relevanceStamped) {
         void persistJob(job);
       }
     }
@@ -277,6 +308,7 @@ export async function deleteMapsJob(jobId: string): Promise<"deleted" | "not-fou
   if (!job) return "not-found";
   if (job.status === "running" || job.status === "pending") return "running";
   store.delete(jobId);
+  stampedTerms.delete(jobId);
   clearTimeout(persistTimers.get(jobId));
   persistTimers.delete(jobId);
   persistFailures.delete(jobId);
@@ -465,6 +497,8 @@ export function updateMapsLead(jobId: string, leadId: string, updates: Partial<M
   const index = job.results.findIndex((r) => r.id === leadId);
   if (index === -1) return;
   Object.assign(job.results[index], updates);
+  // The verdict was based on the name and the category: judge this place again if either moved.
+  if (updates.name !== undefined || updates.category !== undefined) job.results[index].relevance = undefined;
   job.updatedAt = new Date().toISOString();
   schedulePersist(jobId);
 }

@@ -43,6 +43,11 @@ export interface MapsLead {
    * (see recentCoverage.ts), so the place is added here to keep this search's list complete.
    */
   copiedFrom?: { jobId: string; date: string };
+  /**
+   * RECON's judgement of the place for its search (see relevance.ts), saved with the place each
+   * time the search is stored. "offTopic" places are hidden in RECON; FEC skips them at import.
+   */
+  relevance?: "match" | "other" | "offTopic";
 }
 
 /** Extract lat/lng from a Google Maps URL of the form /@lat,lng,zoom */

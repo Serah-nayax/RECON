@@ -47,6 +47,16 @@ test("Chinese categories: a gym is hidden, a trampoline park or theme park is no
   assert.notEqual(placeRelevance({ name: "欢乐谷", category: "主题公园" }, ["arcade"]), "offTopic");
 });
 
+test("a category the search names itself is listed, never hidden, and never a match", () => {
+  // Google files many indoor playgrounds as plain "Playground": BOUNCE Inc was hidden (3,778 places).
+  assert.equal(placeRelevance({ name: "BOUNCE Inc Frankston", category: "Playground" }, ["indoor playground"]), "other");
+  assert.equal(placeRelevance({ name: "Pygora Way Playground", category: "Playground" }, [], ["indoor playground"]), "other");
+  // A search that does not name the category keeps hiding public play areas.
+  assert.equal(placeRelevance({ name: "Pygora Way Playground", category: "Playground" }, ["arcade"]), "offTopic");
+  // "trampoline park" names "Park", but a city park is not a venue: still hidden.
+  assert.equal(placeRelevance({ name: "Parco Nord Milano", category: "Park" }, ["trampoline park"]), "offTopic");
+});
+
 test("a term listing gyms filed in Chinese is off-topic (Shanghai)", () => {
   // A term the user typed for gyms (健身房) is kept: they asked for them.
   assert.equal(isOffTopicTerm("健身房", many("健身房", 100)), false);

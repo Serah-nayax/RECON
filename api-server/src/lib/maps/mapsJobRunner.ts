@@ -88,6 +88,8 @@ const GOOGLE_WAIT_MAX_MS = 150_000;
 const OFF_TOPIC_TERM_MIN_CELLS = 20;
 /** Places after which a term judged on-topic is not judged again. */
 const OFF_TOPIC_TERM_SETTLED_PLACES = 300;
+/** A term with this many places matching the search is never stopped as off-topic. */
+const OFF_TOPIC_TERM_KEEP_MATCHES = 10;
 
 function sleepUnlessAborted(ms: number, signal: AbortSignal): Promise<void> {
   if (ms <= 0 || signal.aborted) return Promise.resolve();
@@ -776,7 +778,11 @@ async function runMapsJob(jobId: string): Promise<void> {
     if (!cells.some((c) => (c.searchTerm || config.searchTerm) !== term && c.status !== "skipped")) return;
     const jobNow = getMapsJob(jobId);
     const found = jobNow?.results.filter((lead) => lead.foundBy === term) ?? [];
-    if (!isOffTopicTerm(term, found.map((lead) => lead.category)) && !(jobNow && isUnproductiveAutoTerm(jobNow, term, found))) {
+    // A term that already found real matches is never stopped: its unrelated categories are not the whole story.
+    const relevant = jobNow ? relevanceTerms(jobNow) : null;
+    const matches = relevant ? found.filter((lead) => relevanceOf(lead, relevant) === "match").length : 0;
+    const keeps = matches >= OFF_TOPIC_TERM_KEEP_MATCHES;
+    if (keeps || (!isOffTopicTerm(term, found.map((lead) => lead.category)) && !(jobNow && isUnproductiveAutoTerm(jobNow, term, found)))) {
       if (found.length >= OFF_TOPIC_TERM_SETTLED_PLACES) judgedTerms.add(term);
       return;
     }

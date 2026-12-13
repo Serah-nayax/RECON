@@ -212,7 +212,7 @@ export const mapsApi = {
   planSearch: (req: MapsSearchRequest) =>
     apiFetch<MapsPlan>("/api/maps/search", { method: "POST", body: JSON.stringify({ ...req, dryRun: true }) }),
   getJob: (jobId: string) => apiFetch<MapsJob>(`/api/maps/${jobId}`),
-  listJobs: () => apiFetch<{ jobs: Omit<MapsJob, "results" | "cells">[] }>("/api/maps"),
+  listJobs: () => apiFetch<{ jobs: Omit<MapsJob, "results" | "cells">[]; uniquePlaces?: number }>("/api/maps"),
   pause: (jobId: string) =>
     apiFetch<{ ok: boolean }>(`/api/maps/${jobId}/pause`, { method: "POST" }),
   /** Deletes a search that is not running, for everyone. */

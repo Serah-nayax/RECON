@@ -67,7 +67,8 @@ export default function Home() {
     { label: "Searches", value: jobs ? allJobs.length.toLocaleString() : "…", icon: Search, color: "text-cyan-300 bg-cyan-400/10" },
     {
       label: "Places found",
-      value: jobs ? allJobs.reduce((n, j) => n + (j.shownLeads ?? j.totalLeads), 0).toLocaleString() : "…",
+      // Unique places (same Google place id counted once across searches).
+      value: jobs ? (jobs.uniquePlaces ?? allJobs.reduce((n, j) => n + (j.shownLeads ?? j.totalLeads), 0)).toLocaleString() : "…",
       icon: MapPin,
       color: "text-sky-300 bg-sky-400/10",
     },

@@ -248,6 +248,10 @@ const RELEVANCE_RANK: Record<PlaceRelevance, number> = { match: 0, other: 1, off
 /**
  * Each place with its relevance to the search (see placeRelevance). "offTopic" places stay stored
  * (the rule can change, and they can be checked) but are left out of the list, export and qualifying.
+ *
+ * Judged here on every GET, never read from the stored `relevance` field: that way a change to the
+ * rule shows on old searches without rewriting them. The stored field (mapsStore.stampRelevance)
+ * is the copy FEC reads; this is what the screen shows.
  */
 function withRelevance(job: MapsJob): (MapsLead & { relevance: PlaceRelevance })[] {
   const terms = relevanceTerms(job);
@@ -255,22 +259,26 @@ function withRelevance(job: MapsJob): (MapsLead & { relevance: PlaceRelevance })
 }
 
 /** Places shown in the list (not off-topic), per job, recomputed only when the job changed. */
-const shownCounts = new Map<string, { updatedAt: string; count: number }>();
-function shownLeadCount(job: MapsJob): number {
+const shownCounts = new Map<string, { updatedAt: string; ids: string[] }>();
+function shownLeadIds(job: MapsJob): string[] {
   const cached = shownCounts.get(job.jobId);
-  if (cached?.updatedAt === job.updatedAt) return cached.count;
-  const count = withRelevance(job).filter((lead) => lead.relevance !== "offTopic").length;
-  shownCounts.set(job.jobId, { updatedAt: job.updatedAt, count });
-  return count;
+  if (cached?.updatedAt === job.updatedAt) return cached.ids;
+  const ids = withRelevance(job).filter((lead) => lead.relevance !== "offTopic").map((lead) => lead.id);
+  shownCounts.set(job.jobId, { updatedAt: job.updatedAt, ids });
+  return ids;
 }
 
 router.get("/maps", (_req, res) => {
+  // Unique places over all searches (a Google place id found by two searches counts once).
+  const uniquePlaces = new Set<string>();
   const jobs = listMapsJobs().map((job) => {
     const { results: _r, cells: _c, ...rest } = job;
     const skippedCells = job.cells.filter((c) => c.status === "skipped" && c.skippedReason === "recent").length;
-    return { ...rest, shownLeads: shownLeadCount(job), activeTime: activeSearchTime(job), skippedCells };
+    const ids = shownLeadIds(job);
+    for (const id of ids) uniquePlaces.add(id);
+    return { ...rest, shownLeads: ids.length, activeTime: activeSearchTime(job), skippedCells };
   });
-  res.json({ jobs });
+  res.json({ jobs, uniquePlaces: uniquePlaces.size });
 });
 
 router.get("/maps/:jobId", (req, res) => {
