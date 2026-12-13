@@ -160,7 +160,36 @@ async function persistJob(job: MapsJob): Promise<void> {
   }
 }
 
+/**
+ * Rewrites at start the searches that were healed or newly judged — one at a time, never in
+ * parallel. Writing them all at once held every row's JSON in flight together (~120 MB the day the
+ * relevance field was added to 102 searches): enough to restart the server, which then loads and
+ * rewrites again. Nothing is lost either way — a stored row stays until its new one is written — but
+ * RECON is down meanwhile. Runs behind the server, which answers as soon as the rows are loaded.
+ */
+async function rewriteJobs(jobs: MapsJob[]): Promise<void> {
+  if (!jobs.length) return;
+  const startedAt = Date.now();
+  let written = 0;
+  for (const job of jobs) {
+    // Deleted while the rewrite was running: nothing to write back.
+    if (!store.has(job.jobId)) continue;
+    // Through the job's own chain, like every other write: a search resumed at startup must never
+    // write the same row at the same time, and an older write must not land after a newer one.
+    const next = (persistChains.get(job.jobId) ?? Promise.resolve()).then(() => persistJob(job));
+    persistChains.set(job.jobId, next);
+    void next.finally(() => {
+      if (persistChains.get(job.jobId) === next) persistChains.delete(job.jobId);
+    });
+    // persistJob keeps its own failures and retries them: this never rejects, and never stops the rest.
+    await next;
+    written++;
+  }
+  logger.info({ written, seconds: Math.round((Date.now() - startedAt) / 1000) }, "Maps jobs rewritten at startup");
+}
+
 export async function initMapsStore(): Promise<void> {
+  const toPersist: MapsJob[] = [];
   try {
     const rows = await loadRowsCached<typeof mapsJobs.$inferSelect>(
       mapsJobs, "maps_jobs", mapsJobs.jobId, "jobId", ["createdAt", "updatedAt"],
@@ -231,10 +260,12 @@ export async function initMapsStore(): Promise<void> {
 
       // Persist the healed state back to DB if we changed anything
       if (status !== row.status || completedCells !== row.completedCells || totalCells !== row.totalCells || resultsChanged || relevanceStamped) {
-        void persistJob(job);
+        toPersist.push(job);
       }
     }
-    logger.info({ count: rows.length }, "Maps jobs loaded from database");
+    logger.info({ count: rows.length, rewriting: toPersist.length }, "Maps jobs loaded from database");
+    // Not awaited: RECON answers at once, the rewrite runs behind it.
+    void rewriteJobs(toPersist);
   } catch (err) {
     // Starting with no searches would look like lost data: the startup retries instead.
     store.clear();
