@@ -48,6 +48,26 @@ export interface MapsLead {
    * time the search is stored. "offTopic" places are hidden in RECON; FEC skips them at import.
    */
   relevance?: "match" | "other" | "offTopic";
+  /**
+   * Result of reading the place's own website (see lib/sites/siteScan.ts), saved with the place
+   * for FEC to read. Written by the site scan, not the Maps search. All optional and only present
+   * once the place has been scanned.
+   */
+  siteStatus?: "ok" | "dead" | "parked" | "moved" | "blocked" | "error";
+  /** HTTP code, or the error code (ENOTFOUND, timeout…) when the site could not be read. */
+  siteHttp?: string;
+  /** Final URL after redirects, when different from the place's website. */
+  siteFinalUrl?: string;
+  /** "cashless" / "tokens" / "cashless and tokens" — how the games are paid, from the site. */
+  payment?: string;
+  /** Cashless supplier named on the site (Sacoa, Embed, Intercard, Semnox, CenterEdge…). */
+  supplier?: string;
+  /** The sentence on the site that proves payment/supplier, kept as written. */
+  proof?: string;
+  /** The page the proof was found on. */
+  proofUrl?: string;
+  /** Date the website was last read (YYYY-MM-DD). */
+  siteCheckedAt?: string;
 }
 
 /** Extract lat/lng from a Google Maps URL of the form /@lat,lng,zoom */

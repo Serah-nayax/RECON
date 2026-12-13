@@ -6,6 +6,7 @@ import { loadRowsCached } from "../dbRowCache.js";
 import type { GridCell, MapsScope } from "./geoGrid.js";
 import type { MapsField, MapsLead } from "./googleMapsCrawler.js";
 import { relevanceOf, relevanceTerms } from "./relevance.js";
+import type { SiteResult } from "../sites/siteScan.js";
 
 export type MapsJobStatus = "pending" | "running" | "paused" | "done" | "failed";
 
@@ -520,6 +521,36 @@ export function jobSearchTerms(jobId: string): string[] {
   const job = store.get(jobId);
   if (!job) return [];
   return [...new Set([job.config.searchTerm, ...job.cells.map((c) => c.searchTerm ?? "")].filter(Boolean))];
+}
+
+/**
+ * Writes the site-scan verdict (see lib/sites/siteScan.ts) onto the given places of a job, then
+ * schedules ONE write for the whole job — never one write per place: a job row holds all its leads
+ * as JSON, so a write per place would rewrite the whole row each time. Returns how many places got
+ * a verdict. The scan runner collects a job's results and calls this once per job.
+ */
+export function applySiteResults(jobId: string, results: Map<string, SiteResult>): number {
+  const job = store.get(jobId);
+  if (!job) return 0;
+  let changed = 0;
+  for (const lead of job.results) {
+    const r = results.get(lead.id);
+    if (!r) continue;
+    lead.siteStatus = r.status;
+    lead.siteHttp = r.http || undefined;
+    lead.siteFinalUrl = r.finalUrl || undefined;
+    lead.payment = r.payment || undefined;
+    lead.supplier = r.supplier || undefined;
+    lead.proof = r.proof || undefined;
+    lead.proofUrl = r.proofUrl || undefined;
+    lead.siteCheckedAt = r.date;
+    changed++;
+  }
+  if (changed) {
+    job.updatedAt = new Date().toISOString();
+    schedulePersist(jobId);
+  }
+  return changed;
 }
 
 export function updateMapsLead(jobId: string, leadId: string, updates: Partial<MapsLead>): void {

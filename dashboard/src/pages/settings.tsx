@@ -4,8 +4,9 @@ import { PageHeader } from "@/components/page-header";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
-import { Settings as SettingsIcon, Sparkles, Trash2, Eye, EyeOff, CheckCircle2, Save, KeyRound, Building2, Database, Upload } from "lucide-react";
+import { Settings as SettingsIcon, Sparkles, Trash2, Eye, EyeOff, CheckCircle2, Save, KeyRound, Building2, Database, Upload, Globe, Square } from "lucide-react";
 import { getCrawlerApiKey, isCrawlerApiKeyAccepted } from "@/lib/crawlerAuth";
 import { useServerInfo } from "@/lib/serverInfo";
 
@@ -282,6 +283,162 @@ function TigapoCard() {
   );
 }
 
+// ── Website scan: read every place's site, write back payment / cashless supplier ────
+
+interface SiteScanStatus {
+  state: "idle" | "running";
+  total: number;
+  done: number;
+  startedAt: string | null;
+  finishedAt: string | null;
+  /** Count per result kind, e.g. "alive + supplier", "dead", "parked". */
+  tally: Record<string, number>;
+  error: string | null;
+}
+
+/** Nicer wording for the tally keys the server returns. */
+function tallyLabel(key: string): string {
+  return key
+    .replace(/^alive/, "live site")
+    .replace(/^dead/, "dead / unreachable")
+    .replace(/^parked/, "parked (for sale)")
+    .replace(/^blocked/, "blocked us")
+    .replace(/^error/, "could not read")
+    .replace(/ \+ supplier$/, " · cashless supplier named")
+    .replace(/ \+ payment$/, " · payment found");
+}
+
+function SiteScanCard() {
+  const { toast } = useToast();
+  const [status, setStatus] = useState<SiteScanStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      setStatus((await (await apiFetch("/sites/scan")).json()) as SiteScanStatus);
+    } catch {
+      setStatus(null);
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // While a scan runs, follow its progress every 2 s.
+  useEffect(() => {
+    if (status?.state !== "running") return;
+    const t = setInterval(() => void load(), 2000);
+    return () => clearInterval(t);
+  }, [status?.state, load]);
+
+  const start = async (force: boolean) => {
+    setBusy(true);
+    try {
+      const res = await apiFetch("/sites/scan", { method: "POST", body: JSON.stringify({ force }) });
+      const data = (await res.json()) as { total: number; status: SiteScanStatus };
+      setStatus(data.status);
+      toast({
+        title: "Site scan started",
+        description: data.total > 0 ? `Reading ${data.total.toLocaleString()} websites…` : "No website left to read — all up to date.",
+      });
+    } catch (err) {
+      toast({ title: "Scan not started", description: (err as Error).message, variant: "destructive" });
+      void load();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const stop = async () => {
+    setBusy(true);
+    try {
+      const res = await apiFetch("/sites/scan/stop", { method: "POST" });
+      setStatus(((await res.json()) as { status: SiteScanStatus }).status);
+      toast({ title: "Stopping", description: "What was read so far is kept." });
+    } catch (err) {
+      toast({ title: "Not stopped", description: (err as Error).message, variant: "destructive" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const running = status?.state === "running";
+  const pct = status && status.total > 0 ? Math.round((status.done / status.total) * 100) : 0;
+  const tallyRows = status ? Object.entries(status.tally).sort((a, b) => b[1] - a[1]) : [];
+
+  return (
+    <Card className="border-border">
+      <CardHeader>
+        <div className="flex items-center justify-between">
+          <CardTitle className="font-mono flex items-center gap-2">
+            <Globe className="w-4 h-4" /> Website scan
+          </CardTitle>
+          <Badge variant={running ? "default" : "secondary"} className="font-mono text-xs">
+            {running ? "Running" : "Idle"}
+          </Badge>
+        </div>
+        <CardDescription>
+          Reads every place's website on the server and writes back whether the site is live, which
+          cashless supplier it uses, and how games are paid — so FEC can show it. Runs here, off the
+          Nayax network. Takes a while; you can leave this page, it keeps going.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4 pt-0">
+        {running && (
+          <div className="space-y-1.5">
+            <Progress value={pct} />
+            <p className="font-mono text-xs text-muted-foreground">
+              {status!.done.toLocaleString()} / {status!.total.toLocaleString()} sites · {pct}%
+            </p>
+          </div>
+        )}
+
+        {status?.error && (
+          <p className="text-xs text-destructive font-mono">Last scan failed: {status.error}</p>
+        )}
+
+        {tallyRows.length > 0 && (
+          <div className="space-y-1">
+            <p className="text-xs font-medium text-muted-foreground">
+              {running ? "So far" : status?.finishedAt ? `Last scan · ${new Date(status.finishedAt).toLocaleString()}` : "Last scan"}
+            </p>
+            <div className="text-xs font-mono text-muted-foreground grid grid-cols-1 gap-0.5">
+              {tallyRows.map(([key, n]) => (
+                <p key={key} className="flex justify-between gap-4">
+                  <span>{tallyLabel(key)}</span>
+                  <span className="tabular-nums">{n.toLocaleString()}</span>
+                </p>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="flex items-center gap-3">
+          {running ? (
+            <Button size="sm" variant="destructive" onClick={stop} disabled={busy} className="font-mono gap-1.5">
+              <Square className="w-3.5 h-3.5" /> Stop
+            </Button>
+          ) : (
+            <>
+              <Button size="sm" onClick={() => start(false)} disabled={busy} className="font-mono gap-1.5">
+                <Globe className="w-3.5 h-3.5" /> {busy ? "Starting…" : "Scan websites"}
+              </Button>
+              <button
+                onClick={() => start(true)}
+                disabled={busy}
+                className="font-mono text-xs text-muted-foreground hover:text-foreground"
+                title="Read every site again, even the ones read recently"
+              >
+                Re-read all
+              </button>
+            </>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 export default function Settings() {
@@ -363,6 +520,8 @@ export default function Settings() {
       </Card>
 
       <TigapoCard key={accessKey} />
+
+      <SiteScanCard key={`scan-${accessKey}`} />
 
       {/* AI */}
       <Card className="border-border">
