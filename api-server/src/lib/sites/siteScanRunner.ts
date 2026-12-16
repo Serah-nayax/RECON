@@ -1,7 +1,7 @@
 // Reads every place's website across all Maps searches and writes the verdict back onto the place
 // (site alive? how are games paid? which cashless supplier?). Runs here, on the server, off the
 // Nayax network — the same reason the Maps crawl runs here. The HTTP routes are in routes/sites.ts.
-import { listMapsJobs, applySiteResults } from "../maps/mapsStore.js";
+import { placesWithWebsite, applySiteResults } from "../maps/mapsStore.js";
 import { checkSite, hostOfUrl, SOCIAL, type SiteResult } from "./siteScan.js";
 import { logger } from "../logger.js";
 
@@ -55,29 +55,27 @@ interface LeadRef {
  * share a site), skipping social links, off-topic places, and sites read recently with a clean
  * result. force re-reads every site.
  */
-function collectTargets(force: boolean): { urlToLeads: Map<string, LeadRef[]>; urls: string[] } {
+async function collectTargets(force: boolean): Promise<{ urlToLeads: Map<string, LeadRef[]>; urls: string[] }> {
   const urlToLeads = new Map<string, LeadRef[]>();
   const fresh = new Set<string>();
-  for (const job of listMapsJobs()) {
-    for (const lead of job.results) {
-      if (!lead.website || !lead.id) continue;
-      if (lead.relevance === "offTopic") continue; // banks/chemists etc. — FEC drops them anyway
-      const host = hostOfUrl(lead.website);
-      if (!host || SOCIAL.test(host)) continue;
-      const url = lead.website;
-      const refs = urlToLeads.get(url) ?? [];
-      refs.push({ jobId: job.jobId, leadId: lead.id });
-      urlToLeads.set(url, refs);
-      // A url is fresh (skip) only if some place carries a recent, non-error read of it.
-      if (
-        !force &&
-        lead.siteCheckedAt &&
-        daysSince(lead.siteCheckedAt) <= MAX_AGE_DAYS &&
-        lead.siteStatus !== "error" &&
-        lead.siteStatus !== "blocked"
-      ) {
-        fresh.add(url);
-      }
+  // A few fields of each place with a website, from the database: not every search in memory.
+  for (const lead of await placesWithWebsite()) {
+    if (lead.relevance === "offTopic") continue; // banks/chemists etc. — FEC drops them anyway
+    const host = hostOfUrl(lead.website);
+    if (!host || SOCIAL.test(host)) continue;
+    const url = lead.website;
+    const refs = urlToLeads.get(url) ?? [];
+    refs.push({ jobId: lead.jobId, leadId: lead.id });
+    urlToLeads.set(url, refs);
+    // A url is fresh (skip) only if some place carries a recent, non-error read of it.
+    if (
+      !force &&
+      lead.siteCheckedAt &&
+      daysSince(lead.siteCheckedAt) <= MAX_AGE_DAYS &&
+      lead.siteStatus !== "error" &&
+      lead.siteStatus !== "blocked"
+    ) {
+      fresh.add(url);
     }
   }
   const urls = [...urlToLeads.keys()].filter((u) => !fresh.has(u));
@@ -93,22 +91,42 @@ function collectTargets(force: boolean): { urlToLeads: Map<string, LeadRef[]>; u
   return { urlToLeads, urls: spread };
 }
 
-/** Collected per job, flushed in one write per job (see mapsStore.applySiteResults). */
-function flush(pending: Map<string, Map<string, SiteResult>>): void {
-  for (const [jobId, results] of pending) {
-    if (results.size) applySiteResults(jobId, results);
-  }
+/**
+ * Collected per job, flushed in one write per job (see mapsStore.applySiteResults), one job after
+ * the other: each job is read from the database for its write, and only one at a time is held.
+ */
+let flushing: Promise<void> = Promise.resolve();
+function flush(pending: Map<string, Map<string, SiteResult>>): Promise<void> {
+  const batch = [...pending].filter(([, results]) => results.size);
   pending.clear();
+  flushing = flushing.then(async () => {
+    for (const [jobId, results] of batch) {
+      try {
+        await applySiteResults(jobId, results);
+      } catch (err) {
+        logger.warn({ jobId, err: err instanceof Error ? err.message : String(err) }, "Site scan results not saved for this search");
+      }
+    }
+  });
+  return flushing;
 }
 
 /**
  * Starts a scan of every place's website. Only one runs at a time. Returns at once with the number
  * of sites to read; the scan goes on in the background and its progress is in getSiteScanStatus().
  */
-export function startSiteScan(opts: { force?: boolean } = {}): { started: boolean; total: number } {
-  if (status.state === "running") return { started: false, total: status.total };
+let collecting = false;
+export async function startSiteScan(opts: { force?: boolean } = {}): Promise<{ started: boolean; total: number }> {
+  if (status.state === "running" || collecting) return { started: false, total: status.total };
 
-  const { urlToLeads, urls } = collectTargets(!!opts.force);
+  collecting = true;
+  let targets: Awaited<ReturnType<typeof collectTargets>>;
+  try {
+    targets = await collectTargets(!!opts.force);
+  } finally {
+    collecting = false;
+  }
+  const { urlToLeads, urls } = targets;
   abort = new AbortController();
   const signal = abort.signal;
 
@@ -145,7 +163,7 @@ async function run(
     const key = r.status + (r.supplier ? " + supplier" : r.payment ? " + payment" : "");
     status.tally[key] = (status.tally[key] ?? 0) + 1;
     status.done++;
-    if (status.done % FLUSH_EVERY === 0) flush(pending);
+    if (status.done % FLUSH_EVERY === 0) void flush(pending);
   };
 
   const busy = new Set<string>();
@@ -172,7 +190,7 @@ async function run(
   await Promise.all(
     Array.from({ length: Math.min(CONCURRENCY, urls.length) }, worker),
   );
-  flush(pending);
+  await flush(pending);
 
   status.state = "idle";
   status.finishedAt = new Date().toISOString();

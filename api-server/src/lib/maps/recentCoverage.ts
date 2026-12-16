@@ -30,15 +30,24 @@ export function normalizeTerm(term: string | undefined): string {
   return String(term ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
 }
 
-/** A covered square: edges in degrees, the term it was searched for (normalised), the job and when (ms). */
-interface Covered { s: number; w: number; n: number; e: number; term: string; jobId: string; at: number }
+/** A covered square: edges in degrees, the term it was searched for (normalised). */
+export interface CoveredSquare { s: number; w: number; n: number; e: number; term: string }
+/** A covered square with the job that covered it and when (ms). */
+interface Covered extends CoveredSquare { jobId: string; at: number }
+
+/**
+ * What coverage needs of an earlier search: its covered squares already worked out (mapsStore keeps
+ * them in memory for every search, so the searches' cells need not be), or the search itself.
+ */
+export type CoverageJob = Pick<MapsJob, "jobId" | "updatedAt"> &
+  ({ covered: CoveredSquare[] } | Pick<MapsJob, "cells" | "config">);
 
 /** The squares of one finished job that count as covered (FEC's completeCells, same rules). */
-function coveredSquares(job: MapsJob, at: number): Covered[] {
+export function coveredSquares(job: Pick<MapsJob, "cells" | "config">): CoveredSquare[] {
   const cells = job.cells;
   const cut = new Set<number>();
   for (const c of cells) if (c.parentIndex != null) cut.add(c.parentIndex);
-  const out: Covered[] = [];
+  const out: CoveredSquare[] = [];
   cells.forEach((c, i) => {
     if (c.status !== "done" || !c.lat || !c.lng || !c.halfDeg) return;
     if (cut.has(i)) return;                                  // its quarters cover it
@@ -49,7 +58,7 @@ function coveredSquares(job: MapsJob, at: number): Covered[] {
     if (c.halfDeg > CITY_HALF_DEG && view >= BUSY_PLACES) return;
     const term = c.searchTerm || job.config.searchTerm;
     if (!isCoreTerm(term)) return;
-    out.push({ s: c.lat - c.halfDeg, w: c.lng - c.halfDeg, n: c.lat + c.halfDeg, e: c.lng + c.halfDeg, term: normalizeTerm(term), jobId: job.jobId, at });
+    out.push({ s: c.lat - c.halfDeg, w: c.lng - c.halfDeg, n: c.lat + c.halfDeg, e: c.lng + c.halfDeg, term: normalizeTerm(term) });
   });
   return out;
 }
@@ -94,7 +103,7 @@ function coveredBy(hit: Covered[], r: { s: number; w: number; n: number; e: numb
  */
 export function markRecentlySearched(
   cells: GridCell[],
-  jobs: MapsJob[],
+  jobs: CoverageJob[],
   now = Date.now(),
 ): { skipped: number; lastSearchedOn: string | null } {
   const cutoff = now - RECENT_DAYS * DAY_MS;
@@ -102,7 +111,8 @@ export function markRecentlySearched(
   for (const job of jobs) {
     const at = Date.parse(job.updatedAt);
     if (!Number.isFinite(at) || at < cutoff) continue;
-    covered.push(...coveredSquares(job, at));
+    const squares = "covered" in job ? job.covered : coveredSquares(job);
+    for (const square of squares) covered.push({ ...square, jobId: job.jobId, at });
   }
   const T = TOLERANCE_DEG;
   let skipped = 0, lastAt = 0;
@@ -130,11 +140,18 @@ export function markRecentlySearched(
 }
 
 /** A place's position: its coordinates, or those in its Google Maps link. */
-function placePosition(lead: MapsLead): { lat: number; lng: number } | null {
+export function placePosition(lead: Pick<MapsLead, "lat" | "lng" | "mapsUrl">): { lat: number; lng: number } | null {
   if (typeof lead.lat === "number" && typeof lead.lng === "number") return { lat: lead.lat, lng: lead.lng };
   const url = String(lead.mapsUrl ?? "");
   const m = url.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) ?? url.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
   return m ? { lat: Number(m[1]), lng: Number(m[2]) } : null;
+}
+
+/** The squares of a new search skipped as "recent", edges widened by the tolerance. */
+export function skippedSquares(cells: GridCell[]): { s: number; w: number; n: number; e: number }[] {
+  return cells
+    .filter((c) => c.status === "skipped" && c.skippedReason === "recent" && c.halfDeg)
+    .map((c) => ({ s: c.lat - c.halfDeg! - TOLERANCE_DEG, w: c.lng - c.halfDeg! - TOLERANCE_DEG, n: c.lat + c.halfDeg! + TOLERANCE_DEG, e: c.lng + c.halfDeg! + TOLERANCE_DEG }));
 }
 
 /**
@@ -142,10 +159,12 @@ function placePosition(lead: MapsLead): { lat: number; lng: number } | null {
  * "recent": the new search lists them too, so its list covers its whole area. Each place once
  * (Google id), from the most recent search that found it, marked with that search (copiedFrom).
  */
-export function placesInSkippedSquares(cells: GridCell[], jobs: MapsJob[], now = Date.now()): MapsLead[] {
-  const squares = cells
-    .filter((c) => c.status === "skipped" && c.skippedReason === "recent" && c.halfDeg)
-    .map((c) => ({ s: c.lat - c.halfDeg! - TOLERANCE_DEG, w: c.lng - c.halfDeg! - TOLERANCE_DEG, n: c.lat + c.halfDeg! + TOLERANCE_DEG, e: c.lng + c.halfDeg! + TOLERANCE_DEG }));
+export function placesInSkippedSquares(
+  cells: GridCell[],
+  jobs: Pick<MapsJob, "jobId" | "updatedAt" | "results">[],
+  now = Date.now(),
+): MapsLead[] {
+  const squares = skippedSquares(cells);
   if (!squares.length) return [];
   const cutoff = now - RECENT_DAYS * DAY_MS;
   const recent = jobs

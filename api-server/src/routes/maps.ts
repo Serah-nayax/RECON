@@ -6,8 +6,11 @@ import { apiKeyMiddleware } from "../lib/apiKeyMiddleware.js";
 import {
   createMapsJob,
   addMapsLeads,
-  getMapsJob,
-  listMapsJobs,
+  loadMapsJob,
+  listMapsJobSummaries,
+  uniquePlaceCount,
+  coverageSources,
+  placesInBoxes,
   updateMapsJob,
   pauseMapsJob,
   deleteMapsJob,
@@ -29,7 +32,7 @@ import { type PlaceRelevance } from "../lib/maps/searchProfile.js";
 import { relevanceOf, relevanceTerms } from "../lib/maps/relevance.js";
 import { MAX_JOB_CELLS, startMapsJob } from "../lib/maps/mapsJobRunner.js";
 import { findTigapoLocations } from "../lib/tigapoLocations.js";
-import { markRecentlySearched, placesInSkippedSquares } from "../lib/maps/recentCoverage.js";
+import { markRecentlySearched, placesInSkippedSquares, skippedSquares, RECENT_DAYS } from "../lib/maps/recentCoverage.js";
 
 const router: IRouter = Router();
 
@@ -151,9 +154,20 @@ router.post("/maps/search", async (req, res) => {
   // search again anyway ("force"). The places the earlier searches found there are added to this
   // search, so its list (and Qualify All) covers the whole area.
   const force = body.force === true;
-  const earlierJobs = listMapsJobs();
-  const coverage = force ? { skipped: 0, lastSearchedOn: null } : markRecentlySearched(indexedCells, earlierJobs);
-  const copiedPlaces = coverage.skipped ? placesInSkippedSquares(indexedCells, earlierJobs) : [];
+  // The squares each search covered are kept in memory; the places are read from the database, only
+  // those of recent searches inside the skipped squares.
+  const coverage = force ? { skipped: 0, lastSearchedOn: null } : markRecentlySearched(indexedCells, coverageSources());
+  let copiedPlaces: MapsLead[] = [];
+  if (coverage.skipped) {
+    const cutoff = Date.now() - RECENT_DAYS * 86_400_000;
+    const recentIds = listMapsJobSummaries().filter((j) => Date.parse(j.updatedAt) >= cutoff).map((j) => j.jobId);
+    try {
+      copiedPlaces = placesInSkippedSquares(indexedCells, await placesInBoxes(recentIds, skippedSquares(indexedCells)));
+    } catch (err) {
+      res.status(503).json({ error: `Could not read the earlier searches' places (database unreachable): ${err instanceof Error ? err.message : String(err)}` });
+      return;
+    }
+  }
 
   const activeCells = indexedCells.filter((c) => c.status !== "skipped");
   if (activeCells.length > MAX_CELLS) {
@@ -258,35 +272,27 @@ function withRelevance(job: MapsJob): (MapsLead & { relevance: PlaceRelevance })
   return job.results.map((lead) => ({ ...lead, relevance: relevanceOf(lead, terms) }));
 }
 
-/** Places shown in the list (not off-topic), per job, recomputed only when the job changed. */
-const shownCounts = new Map<string, { updatedAt: string; ids: string[] }>();
-function shownLeadIds(job: MapsJob): string[] {
-  const cached = shownCounts.get(job.jobId);
-  if (cached?.updatedAt === job.updatedAt) return cached.ids;
-  const ids = withRelevance(job).filter((lead) => lead.relevance !== "offTopic").map((lead) => lead.id);
-  shownCounts.set(job.jobId, { updatedAt: job.updatedAt, ids });
-  return ids;
-}
-
 router.get("/maps", (_req, res) => {
-  // Unique places over all searches (a Google place id found by two searches counts once).
-  const uniquePlaces = new Set<string>();
-  const jobs = listMapsJobs().map((job) => {
-    const { results: _r, cells: _c, ...rest } = job;
-    const skippedCells = job.cells.filter((c) => c.status === "skipped" && c.skippedReason === "recent").length;
-    const ids = shownLeadIds(job);
-    for (const id of ids) uniquePlaces.add(id);
-    return { ...rest, shownLeads: ids.length, activeTime: activeSearchTime(job), skippedCells };
-  });
-  res.json({ jobs, uniquePlaces: uniquePlaces.size });
+  // From the index kept in memory (see mapsStore): the searches' places are not read.
+  // Unique places over all searches: a Google place id found by two searches counts once.
+  res.json({ jobs: listMapsJobSummaries(), uniquePlaces: uniquePlaceCount() });
 });
 
-router.get("/maps/:jobId", (req, res) => {
-  const job = getMapsJob(req.params.jobId);
-  if (!job) {
-    res.status(404).json({ error: "Maps job not found" });
-    return;
+/** The whole search, read from the database when it is not in memory; 404 / 503 answered here. */
+async function jobOr404(jobId: string, res: Parameters<Parameters<typeof router.get>[1]>[1], notFound = "Maps job not found"): Promise<MapsJob | undefined> {
+  try {
+    const job = await loadMapsJob(jobId);
+    if (!job) res.status(404).json({ error: notFound });
+    return job;
+  } catch (err) {
+    res.status(503).json({ error: `Could not read the search (database unreachable): ${err instanceof Error ? err.message : String(err)}` });
+    return undefined;
   }
+}
+
+router.get("/maps/:jobId", async (req, res) => {
+  const job = await jobOr404(req.params.jobId, res);
+  if (!job) return;
   // Each place also says whether it is already a Tigapo location (see tigapoLocations.ts).
   const leads = withRelevance(job);
   const tigapo = findTigapoLocations(leads);
@@ -374,13 +380,9 @@ function toQualifyInput(lead: MapsLead) {
  * (off-topic places left out). Places without a website are qualified too (from their name,
  * category and Google Maps data); the places matching the search go first.
  */
-router.post("/maps/:jobId/qualify-all", (req, res) => {
-  const { jobId } = req.params;
-  const job = getMapsJob(jobId);
-  if (!job) {
-    res.status(404).json({ error: "Maps job not found" });
-    return;
-  }
+router.post("/maps/:jobId/qualify-all", async (req, res) => {
+  const job = await jobOr404(req.params.jobId, res);
+  if (!job) return;
 
   const body = (req.body ?? {}) as { leadIds?: unknown };
   const wanted = Array.isArray(body.leadIds) ? new Set(body.leadIds.map(String)) : null;
@@ -419,12 +421,9 @@ router.post("/maps/:jobId/qualify-all", (req, res) => {
   });
 });
 
-router.post("/maps/:jobId/resume", (req, res) => {
-  const job = getMapsJob(req.params.jobId);
-  if (!job) {
-    res.status(404).json({ error: "Job not found" });
-    return;
-  }
+router.post("/maps/:jobId/resume", async (req, res) => {
+  const job = await jobOr404(req.params.jobId, res, "Job not found");
+  if (!job) return;
   // A failed search (e.g. a timeout near the end) resumes too: only its cells not done yet run again.
   // A finished search resumes when Google refused some of its squares: those run again.
   const hasRefusedCells = job.cells.some((c) => c.status === "failed");
@@ -459,7 +458,6 @@ router.delete("/maps/:jobId", async (req, res) => {
       res.status(409).json({ error: "This search is running: pause it before deleting it" });
       return;
     }
-    shownCounts.delete(req.params.jobId);
     res.json({ ok: true });
   } catch (err) {
     res.status(503).json({ error: `Could not delete the search (database unreachable): ${err instanceof Error ? err.message : String(err)}` });

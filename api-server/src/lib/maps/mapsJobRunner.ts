@@ -13,7 +13,12 @@ import { lookup } from "dns/promises";
 import { availableParallelism, totalmem } from "os";
 import {
   getMapsJob,
-  listMapsJobs,
+  getMapsJobSummary,
+  listMapsJobSummaries,
+  loadMapsJob,
+  pinMapsJob,
+  unpinMapsJob,
+  termHistories,
   updateMapsJob,
   updateMapsLead,
   updateCell,
@@ -131,11 +136,13 @@ function watchNetworkThenResume(jobId: string): void {
     try {
       for (;;) {
         await new Promise((r) => setTimeout(r, NETWORK_POLL_MS));
-        const job = getMapsJob(jobId);
+        const job = getMapsJobSummary(jobId);
         // Resumed, deleted or changed by the user meanwhile: nothing left to do.
         if (!job || job.status !== "paused" || job.error !== NETWORK_PAUSE_MESSAGE) return;
         if (await networkIsUp()) {
           logger.info({ jobId }, "Maps: internet connection is back, resuming the job");
+          // Back in memory before it is changed and run (it may have left while paused).
+          if (!(await loadMapsJob(jobId).catch(() => undefined))) continue;
           updateMapsJob(jobId, { status: "running", error: null });
           startMapsJob(jobId);
           return;
@@ -194,7 +201,7 @@ export function resumeInterruptedMapsJobs(): void {
     startMapsJob(jobId);
   }
   // Jobs paused by a network drop before the restart still resume on their own.
-  for (const job of listMapsJobs()) {
+  for (const job of listMapsJobSummaries()) {
     if (job.status === "paused" && job.error === NETWORK_PAUSE_MESSAGE) watchNetworkThenResume(job.jobId);
   }
 }
@@ -372,19 +379,17 @@ async function learnJobExpansions(
  */
 function previousExpansions(jobId: string, term: string): string[] {
   const key = term.toLowerCase().trim();
-  const previous = listMapsJobs()
+  const previous = termHistories()
     .filter((job) => job.jobId !== jobId)
     .map((job) => {
-      const termOf = (c: GridCell) => (c.searchTerm || job.config.searchTerm).toLowerCase().trim();
+      const { terms } = job;
       // Jobs from before autoTerm existed: the extra terms are those other than the job's own term.
-      if (!job.cells.some((c) => c.autoTerm)) {
-        const extra = [...new Set(job.cells.filter((c) => c.status !== "skipped").map(termOf))].filter((t) => t !== key);
-        return { job, single: job.config.searchTerm.toLowerCase().trim() === key, extra: extra.slice(0, 2) };
+      if (terms.legacy) {
+        const extra = terms.ownTerms.filter((t) => t !== key);
+        return { job, single: terms.searchTerm === key, extra: extra.slice(0, 2) };
       }
-      const own = job.cells.filter((c) => !c.autoTerm && c.status !== "skipped");
-      const terms = new Set(own.map(termOf));
-      const extra = [...new Set(job.cells.filter((c) => c.autoTerm && c.searchTerm).map((c) => c.searchTerm!))];
-      return { job, single: terms.size === 1 && terms.has(key), extra };
+      const own = new Set(terms.ownTerms);
+      return { job, single: own.size === 1 && own.has(key), extra: terms.autoTerms };
     })
     .filter((x) => x.single && x.extra.length > 0)
     .sort((a, b) => String(b.job.createdAt).localeCompare(String(a.job.createdAt)));
@@ -611,7 +616,23 @@ function progressOf(jobId: string): number {
   return cellsFinished(jobId) + details;
 }
 
+/** Runs the job with it held in memory the whole time (see mapsStore: searches not in use leave memory). */
 async function runMapsJob(jobId: string): Promise<void> {
+  try {
+    await loadMapsJob(jobId);
+  } catch (err) {
+    logger.error({ jobId, err: err instanceof Error ? err.message : String(err) }, "Maps job could not be read from the database");
+    return;
+  }
+  pinMapsJob(jobId);
+  try {
+    await runLoadedMapsJob(jobId);
+  } finally {
+    unpinMapsJob(jobId);
+  }
+}
+
+async function runLoadedMapsJob(jobId: string): Promise<void> {
   const job = getMapsJob(jobId);
   if (!job) return;
   // Paused again (or ended) while this run waited for the previous one to stop: the user's

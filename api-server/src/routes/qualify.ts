@@ -14,7 +14,7 @@ import { logger } from "../lib/logger.js";
 import type { LeadInput } from "../lib/qualify/qualifyStore.js";
 import { canonicalizeLeadUrl } from "../lib/qualify/leadIdentity.js";
 import { summarizeByMonth, summarizeUsage } from "../lib/qualify/aiUsage.js";
-import { listMapsJobs } from "../lib/maps/mapsStore.js";
+import { searchLabelsOf } from "../lib/maps/mapsStore.js";
 import { findTigapoLocations } from "../lib/tigapoLocations.js";
 import type { QualifyBatch } from "../lib/qualify/qualifyStore.js";
 import { getQualifyOverview } from "../lib/qualify/overview.js";
@@ -26,18 +26,37 @@ import { gzipSync } from "node:zlib";
  * ("arcade · Santa Rosa"), matched by name and address since a batch does not store its search.
  * A batch from an uploaded or pasted list gets null (the list shows its first lead names).
  */
-function sourceIndex(): Map<string, string> {
-  const index = new Map<string, string>();
-  for (const job of listMapsJobs()) {
-    const label = job.config.label || `${job.config.searchTerm} · ${job.config.location}`;
-    for (const lead of job.results) {
-      if (lead.name) index.set(`${lead.name}|${lead.address ?? ""}`, label);
+const sourceCache = new Map<string, string | null>();
+let sourceCacheAt = Date.now();
+const SOURCE_CACHE_MS = 10 * 60_000;
+/**
+ * Only the first 20 leads of each batch are looked up, in the database (the searches are not all in
+ * memory), and the answers kept 10 minutes: the list is opened often, its batches rarely change.
+ * When the database cannot be reached, the batches show no source rather than fail.
+ */
+async function sourceIndex(batches: QualifyBatch[]): Promise<Map<string, string | null>> {
+  if (Date.now() - sourceCacheAt > SOURCE_CACHE_MS) { sourceCache.clear(); sourceCacheAt = Date.now(); }
+  const missing = new Set<string>();
+  for (const b of batches) for (const lead of b.leads.slice(0, 20)) {
+    if (!sourceCache.has(`${lead.input.name}|${lead.input.city ?? ""}`)) missing.add(lead.input.name);
+  }
+  if (missing.size) {
+    try {
+      const found = await searchLabelsOf([...missing]);
+      for (const [key, label] of found) sourceCache.set(key, label);
+      // Not found in any search (an uploaded list): remembered as such.
+      for (const b of batches) for (const lead of b.leads.slice(0, 20)) {
+        const key = `${lead.input.name}|${lead.input.city ?? ""}`;
+        if (!sourceCache.has(key)) sourceCache.set(key, null);
+      }
+    } catch (err) {
+      logger.warn({ err: err instanceof Error ? err.message : String(err) }, "Batch sources not read (database unreachable)");
     }
   }
-  return index;
+  return sourceCache;
 }
 
-function batchSource(batch: QualifyBatch, index: Map<string, string>): string | null {
+function batchSource(batch: QualifyBatch, index: Map<string, string | null>): string | null {
   const votes = new Map<string, number>();
   for (const lead of batch.leads.slice(0, 20)) {
     const label = index.get(`${lead.input.name}|${lead.input.city ?? ""}`);
@@ -132,8 +151,8 @@ router.post("/qualify", async (req, res) => {
   });
 });
 
-router.get("/qualify", (_req, res) => {
-  const index = sourceIndex();
+router.get("/qualify", async (_req, res) => {
+  const index = await sourceIndex(listBatches());
   const batches = listBatches().map((b) => ({
     source: batchSource(b, index),
     firstLeads: b.leads.slice(0, 3).map((l) => l.input.name),

@@ -10,9 +10,9 @@ const router: IRouter = Router();
 router.use(apiKeyMiddleware);
 
 /** Start a scan. { force: true } re-reads every site, even those read recently. */
-router.post("/sites/scan", (req, res) => {
+router.post("/sites/scan", async (req, res) => {
   const force = !!(req.body as Record<string, unknown>)?.force;
-  const { started, total } = startSiteScan({ force });
+  const { started, total } = await startSiteScan({ force });
   if (!started) {
     res.status(409).json({ error: "A site scan is already running", status: getSiteScanStatus() });
     return;
