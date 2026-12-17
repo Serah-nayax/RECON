@@ -3,15 +3,14 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
   LayoutDashboard, Download, CheckCircle2, AlertTriangle, XCircle, Handshake, CircleSlash, Loader2,
-  ExternalLink, Search, Sparkles, ArrowRight, RefreshCw, Phone, Globe, ChevronDown,
+  ExternalLink, Search, SearchCheck, Sparkles, ArrowRight, RefreshCw, Phone, Globe, ChevronDown, X,
 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { overviewApi, type OverviewVenue, type VenueStatus } from "@/lib/qualifyApi";
-import { exportVenuesXlsx } from "@/lib/exportVenues";
-import { useToast } from "@/hooks/use-toast";
+import { ExportDialog, viewOf, type DashboardView } from "@/components/ExportDialog";
 
 // ── Verdicts: colour + icon + label, always together ────────────────────────
 const STATUS_META: Record<VenueStatus, { color: string; icon: typeof CheckCircle2; label: string }> = {
@@ -27,21 +26,28 @@ const fmt = (n: number) => n.toLocaleString("en-US");
 const WEEK_MS = 7 * 86_400_000;
 
 // ── Which venues the list shows ─────────────────────────────────────────────
-type View = VenueStatus | "all";
-/** The four verdicts shown as tiles, in the order the team works them. */
-const TILES: { view: VenueStatus; hint: string }[] = [
+type View = DashboardView;
+type TileView = Exclude<View, "all">;
+/** Verdicts plus the venues to check by hand (no website): kept apart, as in the export. */
+const VIEW_META: Record<TileView, { color: string; icon: typeof CheckCircle2; label: string }> = {
+  ...STATUS_META,
+  TO_CHECK: { color: "rgb(139 92 246)", icon: SearchCheck, label: "To check" },
+};
+/** The tiles, in the order the team works them. */
+const TILES: { view: TileView; hint: string }[] = [
   { view: "QUALIFY", hint: "To contact" },
-  { view: "BORDERLINE", hint: "To check" },
+  { view: "TO_CHECK", hint: "No website, check by hand" },
+  { view: "BORDERLINE", hint: "To look at" },
   { view: "CLIENT", hint: "Already with Tigapo" },
   { view: "DISQUALIFY", hint: "Left out" },
 ];
-const inView = (v: OverviewVenue, view: View) => view === "all" || v.status === view;
-const viewLabel = (view: View) => (view === "all" ? "All venues" : STATUS_META[view].label);
+const inView = (v: OverviewVenue, view: View) => view === "all" || viewOf(v) === view;
+const viewLabel = (view: View) => (view === "all" ? "All venues" : VIEW_META[view].label);
 
 function Tile({ status, hint, count, fresh, active, onClick }: {
-  status: VenueStatus; hint: string; count: number; fresh: number; active: boolean; onClick: () => void;
+  status: TileView; hint: string; count: number; fresh: number; active: boolean; onClick: () => void;
 }) {
-  const meta = STATUS_META[status];
+  const meta = VIEW_META[status];
   const Icon = meta.icon;
   return (
     <button
@@ -182,7 +188,7 @@ function VenueRow({ v, showStatus, open, onToggle }: { v: OverviewVenue; showSta
 }
 
 // ── Filters ──────────────────────────────────────────────────────────────────
-function FilterSelect({ label, value, options, onChange }: { label: string; value: string; options: { value: string; n: number }[]; onChange: (v: string) => void }) {
+function FilterSelect({ label, all, value, options, onChange }: { label: string; all: string; value: string; options: { value: string; n: number }[]; onChange: (v: string) => void }) {
   return (
     <select
       aria-label={label}
@@ -190,7 +196,7 @@ function FilterSelect({ label, value, options, onChange }: { label: string; valu
       onChange={(e) => onChange(e.target.value)}
       className={`h-8 rounded-md border bg-card px-2 text-sm focus:outline-none focus:ring-2 ring-ring ${value !== "all" ? "border-primary text-foreground" : "text-muted-foreground"}`}
     >
-      <option value="all">All {label === "Country" ? "countries" : `${label.toLowerCase()}s`}</option>
+      <option value="all">{all}</option>
       {options.map((o) => <option key={o.value} value={o.value}>{o.value} ({fmt(o.n)})</option>)}
     </select>
   );
@@ -203,32 +209,26 @@ function optionsOf(venues: OverviewVenue[], key: (v: OverviewVenue) => string) {
 }
 
 // ── Venue list ───────────────────────────────────────────────────────────────
-function VenueTable({ venues, view, setView, filters }: {
-  venues: OverviewVenue[]; view: View; setView: (v: View) => void; filters: ReactNode;
+const matches = (q: string) => (v: OverviewVenue) =>
+  !q || `${v.name} ${v.address ?? ""} ${v.url}`.toLowerCase().includes(q);
+
+function VenueTable({ venues, view, setView, selection }: {
+  venues: OverviewVenue[]; view: View; setView: (v: View) => void;
+  /** What the filters select ("Lyon, France"), to name the export. */
+  selection: string;
 }) {
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(25);
-  const { toast } = useToast();
+  const [exportOpen, setExportOpen] = useState(false);
   useEffect(() => setLimit(25), [view, query, venues]);
   const notScored = useMemo(() => venues.filter((v) => v.status === "FAILED").length, [venues]);
-  const rows = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return venues
-      .filter((v) => inView(v, view))
-      .filter((v) => !q || `${v.name} ${v.address ?? ""} ${v.url}`.toLowerCase().includes(q))
-      .sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || (b.lastAt ?? "").localeCompare(a.lastAt ?? ""));
-  }, [venues, view, query]);
-  const [exporting, setExporting] = useState(false);
-  const download = async () => {
-    setExporting(true);
-    try {
-      await exportVenuesXlsx(rows, viewLabel(view));
-    } catch (err) {
-      toast({ title: "Download failed", description: err instanceof Error ? err.message : String(err), variant: "destructive" });
-    } finally {
-      setExporting(false);
-    }
-  };
+  const q = query.trim().toLowerCase();
+  const matchesQuery = useMemo(() => matches(q), [q]);
+  const rows = useMemo(() => venues
+    .filter((v) => inView(v, view))
+    .filter(matchesQuery)
+    .sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || (b.lastAt ?? "").localeCompare(a.lastAt ?? "")),
+  [venues, view, matchesQuery]);
   // One verdict at a time: its badge would repeat on every row.
   const showStatus = view === "all";
   const [open, setOpen] = useState<string | null>(null);
@@ -243,11 +243,13 @@ function VenueTable({ venues, view, setView, filters }: {
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
           <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search a venue" className="h-8 w-44 pl-8 text-sm" />
         </div>
-        {filters}
-        <Button size="sm" variant="outline" onClick={download} disabled={exporting || rows.length === 0}>
-          {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
-          Excel
+        <Button size="sm" onClick={() => setExportOpen(true)} disabled={venues.length === 0}>
+          <Download className="h-3.5 w-3.5" /> Export Excel
         </Button>
+        <ExportDialog
+          open={exportOpen} onOpenChange={setExportOpen} venues={venues} selection={selection}
+          view={view} query={query} matchesQuery={matchesQuery}
+        />
       </div>
       <div className="mt-2 flex gap-3 text-xs text-muted-foreground">
         <button className={`hover:text-foreground ${view === "all" ? "text-foreground font-medium" : ""}`} onClick={() => setView("all")}>
@@ -279,6 +281,7 @@ function VenueTable({ venues, view, setView, filters }: {
 }
 
 const byCountry = (v: OverviewVenue) => v.country;
+const byCity = (v: OverviewVenue) => v.city ?? "Unknown";
 const byIcp = (v: OverviewVenue) => v.icp;
 
 // ── Page ─────────────────────────────────────────────────────────────────────
@@ -288,33 +291,60 @@ export default function Dashboard() {
     queryFn: overviewApi.get,
     refetchInterval: 30_000,
   });
-  const [country, setCountry] = useState("all");
+  // FEC's "Open in RECON" link says where to start: /dashboard?country=France&city=Paris&view=QUALIFY
+  const [asked] = useState(() => new URLSearchParams(window.location.search));
+  const [country, setCountry] = useState(asked.get("country") || "all");
+  const [city, setCity] = useState(asked.get("city") || "all");
   const [icp, setIcp] = useState("all");
-  const [view, setView] = useState<View>("QUALIFY");
+  const [view, setView] = useState<View>(() => {
+    const v = (asked.get("view") || "").toUpperCase();
+    return v === "ALL" ? "all" : TILES.some((t) => t.view === v) ? (v as TileView) : "QUALIFY";
+  });
 
   const all = data?.venues ?? [];
+  // A country or town written another way ("france") takes RECON's own spelling; one RECON has no venue of
+  // is dropped, and the page says so, rather than showing an empty list.
+  const [notFound, setNotFound] = useState("");
+  useEffect(() => {
+    if (!data) return;
+    const fit = (want: string, have: string[]) => have.find((x) => x.toLowerCase() === want.toLowerCase());
+    const miss: string[] = [];
+    let c = country;
+    if (c !== "all") { const f = fit(c, all.map(byCountry)); if (f) { if (f !== c) setCountry(f); c = f; } else { miss.push(c); setCountry("all"); setCity("all"); c = "all"; } }
+    if (city !== "all" && c !== "all") { const f = fit(city, all.filter((v) => v.country === c).map(byCity)); if (f) { if (f !== city) setCity(f); } else { miss.push(city); setCity("all"); } }
+    if (miss.length) setNotFound(miss.join(", "));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data ? 1 : 0]);
   const venues = useMemo(
-    () => all.filter((v) => (country === "all" || v.country === country) && (icp === "all" || v.icp === icp)),
-    [all, country, icp],
+    () => all.filter((v) => (country === "all" || v.country === country)
+      && (city === "all" || byCity(v) === city) && (icp === "all" || v.icp === icp)),
+    [all, country, city, icp],
   );
+  // The towns of the country picked (a town name alone can exist in two countries).
+  const cities = useMemo(() => optionsOf(all.filter((v) => country === "all" || v.country === country), byCity), [all, country]);
+  const selection = [city !== "all" && city, country !== "all" && country, icp !== "all" && icp].filter(Boolean).join(", ") || "All venues";
   const tiles = useMemo(() => {
     const weekAgo = Date.now() - WEEK_MS;
     return TILES.map((t) => {
-      const of = venues.filter((v) => v.status === t.view);
+      const of = venues.filter((v) => viewOf(v) === t.view);
       const fresh = of.filter((v) => v.lastAt && Date.parse(v.lastAt) >= weekAgo).length;
       return { ...t, count: of.length, fresh };
     });
   }, [venues]);
 
-  const filtered = country !== "all" || icp !== "all";
+  const filtered = country !== "all" || city !== "all" || icp !== "all";
   const filters = (
-    <>
-      <FilterSelect label="Country" value={country} options={optionsOf(all, byCountry)} onChange={setCountry} />
-      <FilterSelect label="Profile" value={icp} options={optionsOf(all, byIcp)} onChange={setIcp} />
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="text-sm text-muted-foreground mr-1">Show</span>
+      <FilterSelect label="Country" all="All countries" value={country} options={optionsOf(all, byCountry)} onChange={(c) => { setCountry(c); setCity("all"); }} />
+      <FilterSelect label="City" all="All cities" value={city} options={cities} onChange={setCity} />
+      <FilterSelect label="Profile" all="All profiles" value={icp} options={optionsOf(all, byIcp)} onChange={setIcp} />
       {filtered && (
-        <button className="text-xs text-primary hover:underline" onClick={() => { setCountry("all"); setIcp("all"); }}>Clear</button>
+        <button className="inline-flex items-center gap-1 text-xs text-primary hover:underline" onClick={() => { setCountry("all"); setCity("all"); setIcp("all"); }}>
+          <X className="h-3 w-3" /> Clear filters
+        </button>
       )}
-    </>
+    </div>
   );
 
   return (
@@ -336,6 +366,13 @@ export default function Dashboard() {
           </div>
         }
       />
+
+      {notFound && (
+        <div className="flex items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+          <span>RECON has no qualified venue in {notFound} yet: every venue is shown.</span>
+          <button className="ml-auto text-xs text-primary hover:underline" onClick={() => setNotFound("")}>OK</button>
+        </div>
+      )}
 
       {isLoading && (
         <Card className="p-10 flex items-center justify-center gap-2 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Counting every venue…</Card>
@@ -359,12 +396,13 @@ export default function Dashboard() {
 
       {data && all.length > 0 && (
         <>
-          <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
+          {filters}
+          <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
             {tiles.map((t) => (
               <Tile key={t.view} status={t.view} hint={t.hint} count={t.count} fresh={t.fresh} active={view === t.view} onClick={() => setView(t.view)} />
             ))}
           </div>
-          <VenueTable venues={venues} view={view} setView={setView} filters={filters} />
+          <VenueTable venues={venues} view={view} setView={setView} selection={selection} />
         </>
       )}
     </div>

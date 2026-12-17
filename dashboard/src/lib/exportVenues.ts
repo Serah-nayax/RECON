@@ -22,10 +22,12 @@ export const TO_CHECK_LABEL = "To check (no website)";
 const TO_CHECK_FILL = { bg: "FFEDE9FE", fg: "FF5B21B6" };
 const TO_CHECK_ACTION = "No website: the AI could not confirm what it is. Check by phone or on Google Maps (photos, reviews).";
 
-/** Qualify first, then the venues to check by hand, then the rest; best score first in each. */
+/** Qualify, to check by hand, Borderline, Disqualify, Tigapo clients, not scored; best score first in each. */
 export function exportRank(v: { toCheck?: boolean; verdict: string | null; status: string }): number {
-  if (v.toCheck && v.status !== "CLIENT") return 1;
-  return v.verdict === "QUALIFY" ? 0 : 2;
+  if (v.status === "CLIENT") return 4;
+  if (v.status === "FAILED" || v.status === "PENDING") return 5;
+  if (v.toCheck) return 1;
+  return v.verdict === "QUALIFY" ? 0 : v.verdict === "BORDERLINE" ? 2 : 3;
 }
 
 function day(iso: string | null): string {

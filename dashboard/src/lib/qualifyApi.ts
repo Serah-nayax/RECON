@@ -307,6 +307,8 @@ export interface OverviewVenue {
   url: string;
   address: string | null;
   country: string;
+  /** The town of its address, "Unknown" when the address has none. */
+  city: string;
   icp: string;
   status: VenueStatus;
   verdict: LeadResult["verdict"];
@@ -339,6 +341,16 @@ export interface QualifyOverview {
   cost: { total: UsageSummary; months: MonthUsage[] };
 }
 
+/** A venue's full result, with the batch it comes from. */
+export interface StoredLead {
+  batchId: string;
+  icpSnapshot: string;
+  lead: LeadResult;
+}
+
 export const overviewApi = {
   get: () => apiFetch<QualifyOverview>("/api/qualify/overview"),
+  /** Full results of the venues given, for the full Excel report. */
+  leads: (refs: { batchId: string; leadId: string }[]) =>
+    apiFetch<{ leads: StoredLead[] }>("/api/qualify/leads", { method: "POST", body: JSON.stringify({ refs }) }),
 };

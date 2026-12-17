@@ -379,8 +379,8 @@ function SiteScanCard() {
         </div>
         <CardDescription>
           Reads every place's website on the server and writes back whether the site is live, which
-          cashless supplier it uses, and how games are paid — so FEC can show it. Runs here, off the
-          Nayax network. Takes a while; you can leave this page, it keeps going.
+          cashless supplier it uses, and how games are paid — so FEC can show it.
+          Takes a while; you can leave this page, it keeps going.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4 pt-0">
@@ -552,6 +552,7 @@ export default function Settings() {
           <div className="flex items-center justify-between">
             <CardTitle className="font-mono flex items-center gap-2">
               <Building2 className="w-4 h-4" /> CRM
+              <span className="text-xs font-sans font-medium text-destructive">(not ready yet)</span>
             </CardTitle>
             <Badge variant={crmSet > 0 ? "default" : "secondary"} className="font-mono text-xs">
               {crmSet}/{CRM_KEYS.length} set
@@ -559,6 +560,9 @@ export default function Settings() {
           </div>
           <CardDescription>
             HubSpot or Salesforce account that qualified leads are pushed to from the Lead Qualifier.
+            <span className="block mt-1 text-destructive">
+              Not tested yet with a real HubSpot or Salesforce account: please do not use it for now.
+            </span>
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5 pt-0">

@@ -6,6 +6,7 @@ import { summarizeByMonth, summarizeUsage, type MonthUsage, type UsageSummary } 
 import { findTigapoLocations } from "../tigapoLocations.js";
 import { ALL_PROFILES, listIcps } from "../icpStore.js";
 import { needsCheck, phoneOf } from "./toCheck.js";
+import { cityOf, countryOf } from "./place.js";
 
 export type VenueStatus = "CLIENT" | "QUALIFY" | "BORDERLINE" | "DISQUALIFY" | "FAILED" | "PENDING";
 
@@ -14,6 +15,8 @@ export interface OverviewVenue {
   url: string;
   address: string | null;
   country: string;
+  /** The town of its address ("Lyon", "Santa Rosa"), "Unknown" when the address has none. */
+  city: string;
   icp: string;
   /** CLIENT when the venue is an active Tigapo location (by name), whatever its AI verdict. */
   status: VenueStatus;
@@ -55,70 +58,6 @@ export interface QualifyOverview {
   icps: string[];
   venues: OverviewVenue[];
   cost: { total: UsageSummary; months: MonthUsage[] };
-}
-
-const COUNTRY_ALIASES: Record<string, string> = {
-  uk: "United Kingdom",
-  gb: "United Kingdom",
-  "great britain": "United Kingdom",
-  england: "United Kingdom",
-  scotland: "United Kingdom",
-  wales: "United Kingdom",
-  london: "United Kingdom",
-  us: "United States",
-  usa: "United States",
-  "united states of america": "United States",
-  fr: "France",
-  paris: "France",
-  il: "Israel",
-  jerusalem: "Israel",
-  "tel aviv": "Israel",
-  "ישראל": "Israel",
-  de: "Germany",
-  deutschland: "Germany",
-  allemagne: "Germany",
-  es: "Spain",
-  españa: "Spain",
-  it: "Italy",
-  italia: "Italy",
-  au: "Australia",
-  ca: "Canada",
-  jp: "Japan",
-  dk: "Denmark",
-};
-
-const KNOWN_COUNTRIES = new Set([
-  "United Kingdom", "United States", "France", "Israel", "Germany", "Spain", "Italy", "Australia",
-  "Canada", "Japan", "Denmark", "Netherlands", "Belgium", "Switzerland", "Austria", "Portugal",
-  "Ireland", "Sweden", "Norway", "Finland", "Poland", "Mexico", "Brazil", "United Arab Emirates",
-]);
-
-function normalizeCountry(value: string | undefined | null): string | null {
-  if (!value) return null;
-  const v = value.trim().replace(/^\d[\d\s-]*/, "").trim();
-  if (!v) return null;
-  const alias = COUNTRY_ALIASES[v.toLowerCase()];
-  if (alias) return alias;
-  const titled = v.replace(/\b\p{L}/gu, (c) => c.toUpperCase());
-  return KNOWN_COUNTRIES.has(titled) ? titled : null;
-}
-
-/** The lead's country, else the last part of its address ("…, Santa Rosa, CA 95401, United States"). */
-export function countryOf(input: { country?: string; city?: string }): string {
-  const fromField = normalizeCountry(input.country);
-  if (fromField) return fromField;
-  const address = input.city ?? "";
-  const tail = address.split(",").pop() ?? "";
-  const fromTail = normalizeCountry(tail);
-  if (fromTail) return fromTail;
-  // A local address has no country: "28 Rue Jean Jaurès, 92800 Puteaux", "Hauptstraße 5, 10115 Berlin".
-  if (/[֐-׿]/.test(address) || /\bjerusalem\b/i.test(tail) || /\b\d{7}\s*$/.test(tail)) return "Israel";
-  if (/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\s*$/.test(tail)) return "United Kingdom";
-  if (/^\s*\d{5}\s+\p{L}/u.test(tail)) {
-    if (/(stra(ss|ß)e|str\.|platz|weg|allee)\b/i.test(address)) return "Germany";
-    if (/\b(rue|bd|boulevard|av|avenue|allée|all|chemin|quai|place|pl|parv|route|impasse|zone|zac|centre commercial)\b/i.test(address)) return "France";
-  }
-  return "Other";
 }
 
 function normalizeText(value: string): string {
@@ -230,6 +169,7 @@ function buildVenues(): { venues: OverviewVenue[]; attempts: number } {
       url: lead.input.url,
       address: lead.input.city ?? null,
       country: countryOf(lead.input),
+      city: cityOf(lead.input.city),
       icp: shown.icp,
       status,
       verdict: latestScored ? lead.verdict : null,
@@ -248,6 +188,20 @@ function buildVenues(): { venues: OverviewVenue[]; attempts: number } {
       error: status === "FAILED" ? lead.error : null,
     });
     gps.push({ lat: lead.input.lat, lng: lead.input.lng });
+  }
+
+  // A venue whose address is only its town ("Madrid") gets the country of the other venues of that
+  // town, when they all agree: otherwise it hides under "Other" in the country filter.
+  const townCountries = new Map<string, Set<string>>();
+  for (const v of venues) {
+    if (v.country === "Other" || v.city === "Unknown") continue;
+    const set = townCountries.get(v.city) ?? new Set<string>();
+    set.add(v.country);
+    townCountries.set(v.city, set);
+  }
+  for (const v of venues) {
+    const known = v.country === "Other" ? townCountries.get(v.city) : undefined;
+    if (known?.size === 1) v.country = [...known][0]!;
   }
 
   const tigapo = findTigapoLocations(

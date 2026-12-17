@@ -1,5 +1,5 @@
 import ExcelJS from "exceljs";
-import type { QualifyBatch, LeadResult } from "./qualifyApi";
+import type { QualifyBatch, LeadResult, StoredLead } from "./qualifyApi";
 import { tigapoText } from "@/components/TigapoBadge";
 
 // ── Palette ───────────────────────────────────────────────────────────────────
@@ -125,7 +125,44 @@ function colLetter(n: number): string {
 }
 
 // ── Main export ───────────────────────────────────────────────────────────────
+/** The profile a lead was scored with: its own in an "All profiles" batch, else the batch's ICP. */
+function profileOf(lead: LeadResult, icpSnapshot: string): string {
+  const batchIcp = (icpSnapshot ?? "").split("\n")[0]?.trim() ?? "";
+  return lead.profile ?? (batchIcp === "All profiles" ? "" : batchIcp);
+}
+
+/** One line of the export: the lead and where it comes from. */
+interface ExportRow {
+  lead: LeadResult;
+  batchId: string;
+  profile: string;
+  /** Shown instead of the lead's own country field (often empty), e.g. the dashboard's. */
+  country?: string;
+}
+
+/** The Excel of one qualification batch (Qualify page). */
 export async function exportXlsx(batch: QualifyBatch) {
+  await writeLeadsXlsx(
+    batch.leads.map((lead) => ({ lead, batchId: batch.batchId, profile: profileOf(lead, batch.icpSnapshot) })),
+    { subtitle: `Batch: ${batch.batchId.slice(0, 8)}`, reference: ["Batch ID", batch.batchId], fileName: `RECON_Leads_${batch.batchId.slice(0, 8)}.xlsx` },
+  );
+}
+
+/**
+ * The same Excel for every venue of the dashboard's filters (a city, a country, a profile), across all
+ * batches: Qualify first, then to check, Borderline, Disqualify. `title` names the selection ("Lyon, France").
+ */
+export async function exportReportXlsx(stored: StoredLead[], countries: Map<string, string>, title: string) {
+  const safe = title.replace(/[\\/:*?"<>|]+/g, " ").trim() || "All venues";
+  await writeLeadsXlsx(
+    stored.map(({ lead, batchId, icpSnapshot }) => ({
+      lead, batchId, profile: profileOf(lead, icpSnapshot), country: countries.get(`${batchId}|${lead.leadId}`),
+    })),
+    { subtitle: title, reference: ["Selection", title], fileName: `RECON ${safe} ${new Date().toISOString().slice(0, 10)}.xlsx` },
+  );
+}
+
+async function writeLeadsXlsx(rows: ExportRow[], meta: { subtitle: string; reference: [string, string]; fileName: string }) {
   const wb = new ExcelJS.Workbook();
   wb.creator  = "RECON_ Lead Intelligence";
   wb.created  = new Date();
@@ -134,14 +171,11 @@ export async function exportXlsx(batch: QualifyBatch) {
   // Venues to check by hand (no website) sit between Qualify and Borderline.
   const VERDICT_ORDER: Record<string, number> = { QUALIFY: 0, BORDERLINE: 2, DISQUALIFY: 3 };
   const order = (l: LeadResult) => (l.toCheck ? 1 : VERDICT_ORDER[l.verdict ?? ""] ?? 4);
-  const sorted = [...batch.leads].sort((a, b) => {
-    const vo = order(a) - order(b);
-    return vo !== 0 ? vo : (b.score ?? -1) - (a.score ?? -1);
+  const sortedRows = [...rows].sort((a, b) => {
+    const vo = order(a.lead) - order(b.lead);
+    return vo !== 0 ? vo : (b.lead.score ?? -1) - (a.lead.score ?? -1);
   });
-
-  // "All profiles" batches: each lead has its own profile; otherwise the batch's ICP.
-  const batchIcp = (batch.icpSnapshot ?? "").split("\n")[0]?.trim() ?? "";
-  const batchProfile = batchIcp === "All profiles" ? "" : batchIcp;
+  const sorted = sortedRows.map((r) => r.lead);
 
   // ── Sheet 1: Leads ──────────────────────────────────────────────────────────
   const ws = wb.addWorksheet("Leads", {
@@ -190,7 +224,7 @@ export async function exportXlsx(batch: QualifyBatch) {
   });
 
   // ── Data rows (start at row 3) ───────────────────────────────────────────────
-  sorted.forEach((lead: LeadResult, rowIdx: number) => {
+  sortedRows.forEach(({ lead, batchId, profile, country }: ExportRow, rowIdx: number) => {
     const { bg, fg } = verdictColors(lead.verdict, lead.status, lead.toCheck);
     const vi  = lead.venueIntel;
     const oi  = lead.outreachIntel;
@@ -205,12 +239,12 @@ export async function exportXlsx(batch: QualifyBatch) {
       website:          lead.input.url,
       category:         lead.input.category    ?? "",
       city:             lead.input.city        ?? "",
-      country:          lead.input.country     ?? "",
+      country:          country ?? lead.input.country ?? "",
       tigapo:           lead.tigapo ? tigapoText(lead.tigapo) : "",
       score:            lead.score             ?? "",
       scoreBand:        scoreBand(lead.score),
       verdict:          lead.toCheck ? "TO CHECK" : lead.verdict ?? (lead.status === "failed" ? "FAILED" : "—"),
-      profile:          (lead.profile ?? batchProfile).replace(/^(Nayax \/ )?Tigapo — /, ""),
+      profile:          profile.replace(/^(Nayax \/ )?Tigapo — /, ""),
       icpNotes:         lead.icpExplanation    ?? "",
       keySignals:       lead.keySignals.join("\n• ").replace(/^/, lead.keySignals.length ? "• " : ""),
       missingSignals:   lead.missingSignals.join("\n• ").replace(/^/, lead.missingSignals.length ? "• " : ""),
@@ -233,7 +267,7 @@ export async function exportXlsx(batch: QualifyBatch) {
       pagesCrawled:     lead.crawledPages,
       leadNotes:        lead.input.notes       ?? "",
       qualifiedAt:      fmtDate(lead.completedAt),
-      batchId:          batch.batchId,
+      batchId,
     });
 
     row.height = 18;
@@ -292,7 +326,7 @@ export async function exportXlsx(batch: QualifyBatch) {
     { key: "bar",   width: 20 },
   ];
 
-  const qualify    = sorted.filter(l => l.verdict === "QUALIFY").length;
+  const qualify    = sorted.filter(l => l.verdict === "QUALIFY" && !l.toCheck).length;
   const toCheck    = sorted.filter(l => l.toCheck).length;
   const borderline = sorted.filter(l => l.verdict === "BORDERLINE" && !l.toCheck).length;
   const disqualify = sorted.filter(l => l.verdict === "DISQUALIFY" && !l.toCheck).length;
@@ -351,7 +385,7 @@ export async function exportXlsx(batch: QualifyBatch) {
     return row;
   }
 
-  addSumRow("RECON_  Lead Intelligence Report", `Batch: ${batch.batchId.slice(0, 8)}`, "", { titleRow: true });
+  addSumRow("RECON_  Lead Intelligence Report", meta.subtitle, "", { titleRow: true });
   addSumRow("", "", "");
   addSumRow("OVERVIEW", "", "", { sectionRow: true });
   addSumRow("Export Date",    fmtDate(new Date().toISOString()), "", { boldLabel: true });
@@ -376,7 +410,7 @@ export async function exportXlsx(batch: QualifyBatch) {
   addSumRow("Strong Fit (≥70)", topLeads,   `${pct(topLeads, total)} of total`,
     { boldValue: true, fgValue: C.qualifyFg });
   addSumRow("", "", "");
-  addSumRow("Batch ID",       batch.batchId, "", { boldLabel: true });
+  addSumRow(meta.reference[0], meta.reference[1], "", { boldLabel: true });
   addSumRow("", "", "");
   addSumRow("Generated by",  "RECON_ — Lead Intelligence", "", {
     bgLabel: C.sumTitle, bgValue: C.sumTitle,
@@ -391,7 +425,7 @@ export async function exportXlsx(batch: QualifyBatch) {
   const url    = URL.createObjectURL(blob);
   const a      = document.createElement("a");
   a.href       = url;
-  a.download   = `RECON_Leads_${batch.batchId.slice(0, 8)}.xlsx`;
+  a.download   = meta.fileName;
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

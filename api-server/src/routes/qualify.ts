@@ -200,6 +200,36 @@ router.get("/qualify/overview", (req, res) => {
   res.end(body);
 });
 
+// Full results of the venues named ({ batchId, leadId }), for the dashboard's full Excel report.
+// POST: a city or a country can be thousands of venues, too long for a URL.
+router.post("/qualify/leads", (req, res) => {
+  const refs = (req.body as { refs?: { batchId?: unknown; leadId?: unknown }[] })?.refs;
+  if (!Array.isArray(refs) || refs.length > 20_000) {
+    res.status(400).json({ error: "refs must be a list of at most 20000 { batchId, leadId }" });
+    return;
+  }
+  const leads = [];
+  for (const ref of refs) {
+    const batch = typeof ref?.batchId === "string" ? getBatch(ref.batchId) : undefined;
+    const lead = batch?.leads.find((l) => l.leadId === ref.leadId);
+    if (batch && lead) leads.push({ batchId: batch.batchId, icpSnapshot: batch.icpSnapshot, lead });
+  }
+  const tigapo = findTigapoLocations(
+    leads.map(({ lead }) => ({ name: lead.input.name, lat: lead.input.lat, lng: lead.input.lng, city: lead.input.city })),
+  );
+  const body = JSON.stringify({
+    leads: leads.map((l, i) => ({ ...l, lead: { ...l.lead, tigapo: tigapo[i], toCheck: needsCheck(l.lead) } })),
+  });
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.setHeader("Cache-Control", "no-store");
+  if (req.acceptsEncodings("gzip", "identity") === "gzip") {
+    res.setHeader("Content-Encoding", "gzip");
+    res.end(gzipSync(body));
+    return;
+  }
+  res.end(body);
+});
+
 router.get("/qualify/:batchId", (req, res) => {
   const batch = getBatch(req.params.batchId);
   if (!batch) {
