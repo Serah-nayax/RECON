@@ -831,6 +831,13 @@ export function MapsSearch() {
     queryFn: () => mapsApi.listJobs(),
     refetchInterval: 5000,
   });
+  // FEC's "Open in RECON" link ends in #searches: once the list is there, go down to it (once per visit).
+  const wentToSearches = useRef(false);
+  useEffect(() => {
+    if (!jobsData || wentToSearches.current || window.location.hash !== "#searches") return;
+    wentToSearches.current = true;
+    requestAnimationFrame(() => document.getElementById("searches")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }, [jobsData]);
 
   const { data: icpList } = useQuery({ queryKey: ["icps"], queryFn: icpApi.list, staleTime: 60_000 });
   const suggestedTerms = useMemo(() => {
@@ -1387,7 +1394,7 @@ export function MapsSearch() {
           return words.every((w) => text.includes(w));
         });
         return (
-        <Card>
+        <Card id="searches" className="scroll-mt-4">
           <CardHeader className="pb-2 flex flex-row flex-wrap items-center justify-between gap-3 space-y-0">
             <CardTitle className="text-base">
               Your searches{" "}

@@ -1,4 +1,5 @@
 import { Router, type IRouter } from "express";
+import { KNOWN_COUNTRIES } from "../lib/qualify/place.js";
 import { checkClaudeKey, claudeKeyRejected, claudeModel, isClaudeConfigured } from "../lib/qualify/claudeClient.js";
 
 const router: IRouter = Router();
@@ -18,6 +19,12 @@ router.get("/healthz", async (_req, res) => {
       ? { provider: "claude", model: claudeModel(), keyRejected: claudeKeyRejected() }
       : null,
   });
+});
+
+// No key needed either: the countries RECON names (the dashboard's country filter, "Other" for the rest).
+// FEC reads it to show its "Open in RECON" button only for a country RECON can filter on.
+router.get("/countries", (_req, res) => {
+  res.json({ countries: [...KNOWN_COUNTRIES] });
 });
 
 export default router;
